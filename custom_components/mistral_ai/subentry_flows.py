@@ -26,6 +26,7 @@ from . import MistralConfigEntry
 from .api import MistralClient
 from .const import (
     CONF_DIARIZE,
+    CONF_INSTRUCTION,
     CONF_LANGUAGE,
     CONF_MAX_TOKENS,
     CONF_MODEL,
@@ -56,6 +57,7 @@ from .models import (
     tts_languages,
     tts_offline_capable,
     tts_response_formats,
+    tts_supports_instruction,
 )
 
 
@@ -176,6 +178,10 @@ class MistralSubentryFlow(ConfigSubentryFlow):
     ) -> dict[Any, Any]:
         """Build a dropdown field from string values with a suggested default."""
         default = self._suggested(key, suggested, values[0])
+        if default not in values:
+            # A suggested value from a previous model may not exist in the
+            # new model's option list; fall back to the first option.
+            default = values[0]
         return {
             vol.Optional(key, default=default): selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
                 selector.SelectSelectorConfig(
@@ -192,12 +198,12 @@ class MistralSubentryFlow(ConfigSubentryFlow):
         if abort := await self._async_ensure_models():
             return abort
         if user_input is not None:
-            self._name = str(user_input[CONF_NAME])
+            self._name = str(user_input[CONF_NAME]).strip()
             self._model_id = str(user_input[CONF_MODEL])
             if self._unique_id_taken(_unique_id(self.subentry_type, self._name)):
                 return self.async_show_form(
                     step_id="user",
-                    data_schema=self._user_schema(),
+                    data_schema=self._user_schema(suggested=user_input),
                     errors={CONF_NAME: "already_configured"},
                 )
             return await self.async_step_options()
@@ -211,7 +217,7 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             return abort
         subentry = self._get_reconfigure_subentry()
         if user_input is not None:
-            self._name = str(user_input[CONF_NAME])
+            self._name = str(user_input[CONF_NAME]).strip()
             self._model_id = str(user_input[CONF_MODEL])
             if self._unique_id_taken(
                 _unique_id(self.subentry_type, self._name),
@@ -251,6 +257,7 @@ class MistralSubentryFlow(ConfigSubentryFlow):
                 return self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
                     self.entry,
                     self._get_reconfigure_subentry(),
+                    unique_id=_unique_id(self.subentry_type, self._name),
                     title=self._name,
                     data=data,
                 )
@@ -320,23 +327,29 @@ class ConversationSubentryFlow(MistralSubentryFlow):
         efforts = reasoning_efforts(model)
         if efforts:
             schema.update(self._select_field(CONF_REASONING_EFFORT, efforts, suggested))
-        api_options: list[SelectOptionDict] = [
-            {"value": api.id, "label": api.name}
-            for api in llm.async_get_apis(self.hass)
-        ]
-        schema[
-            vol.Optional(
-                CONF_LLM_HASS_API,
-                default=self._suggested(
-                    CONF_LLM_HASS_API, suggested, llm.LLM_API_ASSIST
-                ),
+        if capability_flag(model, "function_calling"):
+            # Tool control is only possible when the model supports function
+            # calling; the empty value opts out of Home Assistant tools.
+            api_options: list[SelectOptionDict] = [
+                {"value": "", "label": "None (no Home Assistant tools)"},
+                *[
+                    {"value": api.id, "label": api.name}
+                    for api in llm.async_get_apis(self.hass)
+                ],
+            ]
+            default_api = self._suggested(
+                CONF_LLM_HASS_API, suggested, llm.LLM_API_ASSIST
             )
-        ] = selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
-            selector.SelectSelectorConfig(
-                options=api_options,
-                mode=selector.SelectSelectorMode.DROPDOWN,
+            if default_api not in {option["value"] for option in api_options}:
+                default_api = ""
+            schema[vol.Optional(CONF_LLM_HASS_API, default=default_api)] = (
+                selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
+                    selector.SelectSelectorConfig(
+                        options=api_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
             )
-        )
         schema[
             vol.Optional(
                 CONF_STREAMING,
@@ -383,20 +396,25 @@ class TTSSubentryFlow(MistralSubentryFlow):
     ) -> vol.Schema:
         """Build the TTS options schema, including voice selection."""
         schema: dict[Any, Any] = {}
-        voices_response = await self.client.async_get_voices()
+        try:
+            voices_response = await self.client.async_get_voices()
+        except HomeAssistantError:
+            # A failing voices endpoint must not break the flow; fall back
+            # to the free-text voice field below.
+            voices_response = {}
         voice_options = _voice_options(voices_response)
         if voice_options:
-            schema[
-                vol.Optional(
-                    CONF_VOICE,
-                    default=self._suggested(
-                        CONF_VOICE, suggested, voice_options[0]["value"]
-                    ),
-                )
-            ] = selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
-                selector.SelectSelectorConfig(
-                    options=voice_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
+            default_voice = self._suggested(
+                CONF_VOICE, suggested, voice_options[0]["value"]
+            )
+            if default_voice not in {option["value"] for option in voice_options}:
+                default_voice = voice_options[0]["value"]
+            schema[vol.Optional(CONF_VOICE, default=default_voice)] = (
+                selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
+                    selector.SelectSelectorConfig(
+                        options=voice_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
                 )
             )
         else:
@@ -404,6 +422,13 @@ class TTSSubentryFlow(MistralSubentryFlow):
             schema[
                 vol.Optional(
                     CONF_VOICE, default=self._suggested(CONF_VOICE, suggested, "")
+                )
+            ] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
+        if tts_supports_instruction(model):
+            schema[
+                vol.Optional(
+                    CONF_INSTRUCTION,
+                    default=self._suggested(CONF_INSTRUCTION, suggested, ""),
                 )
             ] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
         languages = tts_languages(model)

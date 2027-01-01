@@ -14,6 +14,7 @@ CONF_STREAMING = "streaming"
 CONF_VOICE = "voice"
 CONF_LANGUAGE = "language"
 CONF_RESPONSE_FORMAT = "response_format"
+CONF_INSTRUCTION = "instruction"
 CONF_DIARIZE = "diarize"
 
 # Subentry types

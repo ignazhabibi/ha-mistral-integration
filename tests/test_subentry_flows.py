@@ -19,6 +19,7 @@ from custom_components.mistral_ai.config_flow import MistralConfigFlow
 from custom_components.mistral_ai.const import (
     CONF_API_REGION,
     CONF_DIARIZE,
+    CONF_INSTRUCTION,
     CONF_LANGUAGE,
     CONF_MAX_TOKENS,
     CONF_MODEL,
@@ -715,3 +716,401 @@ def test_model_options_dedup() -> None:
     assert len(options) == 3
     values = {option["value"] for option in options}
     assert not any(value.endswith("-latest") for value in values)
+
+
+async def test_subentry_reconfigure_rename_updates_unique_id(
+    hass, aioclient_mock, models_response: dict, llm_apis: None
+) -> None:
+    """Renaming in reconfigure updates the derived unique_id."""
+    # Arrange
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_MODEL: "mistral-5-0-flash",
+                    CONF_PROMPT: "Be nice",
+                    CONF_TEMPERATURE: 0.5,
+                    CONF_MAX_TOKENS: 512,
+                    CONF_REASONING_EFFORT: "high",
+                    CONF_LLM_HASS_API: "assist",
+                    CONF_STREAMING: True,
+                },
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assist",
+                "unique_id": "conversation:assist",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+
+    # Act: rename to "Second"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Second", CONF_MODEL: "mistral-5-0-flash"}
+    )
+    assert result["step_id"] == "options"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _conversation_input()
+    )
+    await hass.async_block_till_done()
+
+    # Assert: unique_id follows the new name
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    subentry = entry.subentries[subentry_id]
+    assert subentry.title == "Second"
+    assert subentry.unique_id == "conversation:second"
+
+    # Act: the old name is free again
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
+    )
+
+    # Assert: no false duplicate rejection
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "options"
+    assert not result.get("errors")
+
+
+async def test_subentry_reconfigure_rename_collision(
+    hass, aioclient_mock, models_response: dict, llm_apis: None
+) -> None:
+    """Renaming to an existing subentry's name is still rejected."""
+    # Arrange
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {CONF_MODEL: "mistral-5-0-flash"},
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assist",
+                "unique_id": "conversation:assist",
+            },
+            {
+                "data": {CONF_MODEL: "mistral-5-0-flash"},
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Second",
+                "unique_id": "conversation:second",
+            },
+        ],
+    )
+    subentry_id = next(
+        key
+        for key, subentry in entry.subentries.items()
+        if subentry.unique_id == "conversation:assist"
+    )
+    result = await _start_reconfigure(hass, entry, subentry_id)
+
+    # Act: rename "Assist" to the existing "Second"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Second", CONF_MODEL: "mistral-5-0-flash"}
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == {CONF_NAME: "already_configured"}
+
+
+async def test_tts_flow_voices_error_fallback(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A failing voices endpoint falls back to the free-text voice field."""
+    # Arrange
+    aioclient_mock.get(VOICES_URL, status=500)
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_TTS)
+
+    # Act
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-2603"},
+    )
+
+    # Assert: free-text voice instead of a crashed flow
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "options"
+    assert _field_names(result) == {CONF_VOICE, CONF_RESPONSE_FORMAT}
+
+    # Act: submit with a free-text voice
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_VOICE: "my-voice", CONF_RESPONSE_FORMAT: "wav"}
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_VOICE] == "my-voice"
+
+
+async def test_conversation_options_no_function_calling(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    llm_apis: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Models without function calling hide the LLM API field."""
+    # Arrange: a synthetic chat model without function calling
+    base = next(
+        model for model in models_response["data"] if model["id"] == "mistral-5-0-flash"
+    )
+    synthetic = {
+        **base,
+        "id": "no-tools-model",
+        "billing_model_name": "no-tools-model",
+        "aliases": [],
+        "capabilities": {**base["capabilities"], "function_calling": False},
+    }
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    monkeypatch.setattr(entry.runtime_data, "get_cached_models", lambda: [synthetic])
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)
+
+    # Act
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Plain", CONF_MODEL: "no-tools-model"}
+    )
+
+    # Assert: no LLM API field without function calling
+    assert result["step_id"] == "options"
+    assert _field_names(result) == {
+        CONF_PROMPT,
+        CONF_TEMPERATURE,
+        CONF_MAX_TOKENS,
+        CONF_REASONING_EFFORT,
+        CONF_STREAMING,
+    }
+
+
+async def test_conversation_options_llm_api_opt_out(
+    hass, aioclient_mock, models_response: dict, llm_apis: None
+) -> None:
+    """The LLM API select offers an explicit opt-out."""
+    # Arrange
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
+    )
+    assert result["step_id"] == "options"
+
+    # Act: opt out of Home Assistant tools
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _conversation_input(**{CONF_LLM_HASS_API: ""})
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_LLM_HASS_API] == ""
+
+
+async def test_tts_flow_instruction_field(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TTS models with instruction support show the instruction field."""
+    # Arrange: a synthetic TTS model with instruction support
+    base = next(
+        model
+        for model in models_response["data"]
+        if model["id"] == "voxtral-mini-tts-3-1"
+    )
+    synthetic = {
+        **base,
+        "id": "tts-instruct",
+        "billing_model_name": "tts-instruct",
+        "aliases": [],
+        "audio_speech_capabilities": {
+            **base["audio_speech_capabilities"],
+            "instruction": True,
+        },
+    }
+    aioclient_mock.get(
+        VOICES_URL, json={"data": [{"id": "voice-1", "name": "Voice One"}]}
+    )
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    monkeypatch.setattr(entry.runtime_data, "get_cached_models", lambda: [synthetic])
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_TTS)
+
+    # Act
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Speaker", CONF_MODEL: "tts-instruct"}
+    )
+
+    # Assert: instruction field appears
+    assert result["step_id"] == "options"
+    assert CONF_INSTRUCTION in _field_names(result)
+
+    # Act: submit with an instruction
+    model = get_model([synthetic], "tts-instruct")
+    assert model is not None
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {
+            CONF_VOICE: "voice-1",
+            CONF_LANGUAGE: tts_languages(model)[0],
+            CONF_RESPONSE_FORMAT: tts_response_formats(model)[0],
+            CONF_INSTRUCTION: "Speak cheerfully",
+        },
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_INSTRUCTION] == "Speak cheerfully"
+
+
+async def test_reconfigure_suggested_value_filtered(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Suggested values not in the new model's options fall back."""
+    # Arrange: two synthetic STT models with disjoint language lists
+    base = next(
+        model
+        for model in models_response["data"]
+        if model["id"] == "voxtral-mini-transcribe-3-1"
+    )
+
+    def _stt_model(model_id: str, languages: list[str]) -> dict:
+        return {
+            **base,
+            "id": model_id,
+            "billing_model_name": model_id,
+            "aliases": [],
+            "audio_transcription_capabilities": {
+                **base["audio_transcription_capabilities"],
+                "languages": languages,
+            },
+        }
+
+    model_a = _stt_model("stt-a", ["de"])
+    model_b = _stt_model("stt-b", ["en", "fr"])
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {CONF_MODEL: "stt-a", CONF_LANGUAGE: "de"},
+                "subentry_type": SUBENTRY_TYPE_STT,
+                "title": "Dictation",
+                "unique_id": "stt:dictation",
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        entry.runtime_data, "get_cached_models", lambda: [model_a, model_b]
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+
+    # Act: switch to the model with different languages
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Dictation", CONF_MODEL: "stt-b"}
+    )
+
+    # Assert: the suggested "de" is not in the new list; default is "en"
+    assert result["step_id"] == "options"
+    language_field = {
+        str(key): key.default()
+        for key in result["data_schema"].schema
+        if str(key) == CONF_LANGUAGE
+    }
+    assert language_field[CONF_LANGUAGE] == "en"
+
+
+async def test_reconfigure_llm_api_suggested_filtered(
+    hass, aioclient_mock, models_response: dict, llm_apis: None
+) -> None:
+    """A stored LLM API that is no longer registered falls back to opt-out."""
+    # Arrange: subentry with an LLM API that the fixture does not register
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_MODEL: "mistral-5-0-flash",
+                    CONF_PROMPT: "Be nice",
+                    CONF_TEMPERATURE: 0.5,
+                    CONF_MAX_TOKENS: 512,
+                    CONF_REASONING_EFFORT: "high",
+                    CONF_LLM_HASS_API: "nonexistent-api",
+                    CONF_STREAMING: True,
+                },
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assist",
+                "unique_id": "conversation:assist",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+
+    # Act: keep name and model
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
+    )
+
+    # Assert: the unknown API is not offered as default; opt-out is
+    assert result["step_id"] == "options"
+    api_field = {
+        str(key): key.default()
+        for key in result["data_schema"].schema
+        if str(key) == CONF_LLM_HASS_API
+    }
+    assert api_field[CONF_LLM_HASS_API] == ""
+
+
+async def test_reconfigure_voice_suggested_filtered(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A stored voice that is no longer offered falls back to the first."""
+    # Arrange
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "voice-1", "name": "Voice One"}]},
+    )
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_MODEL: "voxtral-mini-tts-2603",
+                    CONF_VOICE: "old-voice",
+                    CONF_RESPONSE_FORMAT: "wav",
+                },
+                "subentry_type": SUBENTRY_TYPE_TTS,
+                "title": "Speaker",
+                "unique_id": "tts:speaker",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+
+    # Act: keep name and model
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-2603"}
+    )
+
+    # Assert: the unknown voice is not the default; the first option is
+    assert result["step_id"] == "options"
+    voice_field = {
+        str(key): key.default()
+        for key in result["data_schema"].schema
+        if str(key) == CONF_VOICE
+    }
+    assert voice_field[CONF_VOICE] == "voice-1"

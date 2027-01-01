@@ -736,3 +736,23 @@ async def test_stream_non_dict_frame(aioclient_mock, client: MistralClient) -> N
     with pytest.raises(MistralError, match="Unexpected SSE"):
         async for _ in client.async_stream_chat_completions({}):
             pass  # pragma: no cover
+
+
+async def test_speech_with_instruction(aioclient_mock, client: MistralClient) -> None:
+    """Speech generation includes the optional style instruction."""
+    # Arrange
+    encoded = base64.b64encode(b"mp3-bytes").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act
+    result = await client.async_speech(
+        model="voxtral-mini-tts-3-1",
+        input_text="Hallo",
+        voice_id="gb_jane_neutral",
+        instruction="Speak cheerfully",
+    )
+
+    # Assert
+    assert result == b"mp3-bytes"
+    _, _, data, _ = aioclient_mock.mock_calls[0]
+    assert data["instruction"] == "Speak cheerfully"

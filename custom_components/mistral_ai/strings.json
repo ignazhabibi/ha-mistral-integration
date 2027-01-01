@@ -144,7 +144,8 @@
           "data": {
             "voice": "Voice",
             "language": "Language",
-            "response_format": "Audio format"
+            "response_format": "Audio format",
+            "instruction": "Style instruction"
           }
         }
       },
