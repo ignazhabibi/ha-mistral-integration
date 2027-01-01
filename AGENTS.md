@@ -107,6 +107,9 @@ coordinating session. Review sessions are read-only: they never modify files
 and never comment on the PR directly. Address critical and high findings
 before merge; document accepted medium/low findings in the PR body.
 
+Pure documentation PRs (changes limited to Markdown/docs files, no code)
+do not require the dual review and may be merged directly once CI is green.
+
 ## Documentation Drift
 
 After changes to architecture, dependencies, setup, tests, CI, GitHub policy,
