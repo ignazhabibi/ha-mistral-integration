@@ -48,9 +48,10 @@ affect the solution.
   `HomeAssistantError` (runtime). Never log the API key, prompts, responses,
   or audio content.
 - The production integration and `scripts` run under Pyright strict, while
-  tests stay in standard type-checking mode; the Home Assistant
-  cached-property override documented in `pyproject.toml` is the only
-  project-wide exception.
+  tests stay in standard type-checking mode; strict-mode exceptions are
+  limited to the targeted, documented `# pyright: ignore` comments listed in
+  `pyproject.toml` (the Home Assistant cached-property override and HA helper
+  member types pyright cannot resolve).
 
 ## Python and Tests
 

@@ -53,6 +53,8 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_validate(self, api_key: str, region: str) -> dict[str, str]:
         """Validate credentials; return form errors (empty on success)."""
+        if not api_key:
+            return {CONF_API_KEY: "invalid_auth"}
         client = MistralClient(self.hass, api_key, base_url=api_base_url(region))
         try:
             await client.async_validate_api_key()
@@ -67,8 +69,9 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle the initial step: API key and region."""
         errors: dict[str, str] = {}
+        region = DEFAULT_API_REGION
         if user_input is not None:
-            api_key = user_input[CONF_API_KEY]
+            api_key = user_input[CONF_API_KEY].strip()
             region = user_input.get(CONF_API_REGION, DEFAULT_API_REGION)
             await self.async_set_unique_id(_unique_id_for_key(api_key))
             self._abort_if_unique_id_configured()
@@ -80,7 +83,7 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="user",
-            data_schema=_key_schema(DEFAULT_API_REGION),
+            data_schema=_key_schema(region),
             errors=errors,
         )
 
@@ -96,16 +99,28 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         region = entry.data.get(CONF_API_REGION, DEFAULT_API_REGION)
         if user_input is not None:
-            api_key = user_input[CONF_API_KEY]
-            errors = await self._async_validate(api_key, region)
-            if not errors:
-                await self.async_set_unique_id(_unique_id_for_key(api_key))
-                self._abort_if_unique_id_configured()
-                return self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
-                    entry,
-                    data_updates={CONF_API_KEY: api_key},
-                    reason="reauth_successful",
-                )
+            api_key = user_input[CONF_API_KEY].strip()
+            region = user_input.get(CONF_API_REGION, region)
+            unique_id = _unique_id_for_key(api_key)
+            # Only a different entry holding this key is a conflict; the
+            # reauth target itself must not match.
+            existing = self.hass.config_entries.async_entry_for_domain_unique_id(
+                DOMAIN, unique_id
+            )
+            if existing is not None and existing.entry_id != entry.entry_id:
+                errors["base"] = "already_configured"
+            else:
+                errors = await self._async_validate(api_key, region)
+                if not errors:
+                    return self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
+                        entry,
+                        unique_id=unique_id,
+                        data_updates={
+                            CONF_API_KEY: api_key,
+                            CONF_API_REGION: region,
+                        },
+                        reason="reauth_successful",
+                    )
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=_key_schema(region),

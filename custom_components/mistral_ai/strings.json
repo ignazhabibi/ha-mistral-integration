@@ -13,13 +13,15 @@
         "title": "Reauthenticate Mistral AI",
         "description": "The API key was rejected. Enter a new API key.",
         "data": {
-          "api_key": "API key"
+          "api_key": "API key",
+          "api_region": "API region"
         }
       }
     },
     "error": {
       "invalid_auth": "Invalid API key",
-      "cannot_connect": "Cannot connect to the Mistral API"
+      "cannot_connect": "Cannot connect to the Mistral API",
+      "already_configured": "This API key is already configured"
     },
     "abort": {
       "already_configured": "This API key is already configured",
