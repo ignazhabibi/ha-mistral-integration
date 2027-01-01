@@ -148,7 +148,8 @@ class MistralConversationEntity(ConversationEntity):
             messages = await content_to_messages(self.hass, chat_log.content, model)
             tools = (
                 tools_to_mistral(
-                    chat_log.llm_api.tools, chat_log.llm_api.custom_serializer
+                    chat_log.llm_api.tools,
+                    chat_log.llm_api.custom_serializer or llm.selector_serializer,
                 )
                 if chat_log.llm_api
                 else None

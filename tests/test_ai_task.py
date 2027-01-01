@@ -12,7 +12,7 @@ from homeassistant.components.ai_task import GenDataTask
 from homeassistant.components.conversation import ChatLog, UserContent
 from homeassistant.const import CONF_API_KEY
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -163,6 +163,59 @@ async def test_generate_data_with_structure(
     assert data["response_format"]["json_schema"]["name"] == "Light_state"
     schema = data["response_format"]["json_schema"]["schema"]
     assert set(schema["properties"]) == {"name", "on"}
+
+
+async def test_generate_data_with_selector_structure(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Selector-valued structure fields convert via the fallback serializer.
+
+    The AI task service wraps every structure field in a selector instance.
+    Without a serializer the schema conversion raises a TypeError on the
+    unhashable selector and the whole task fails.
+    """
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(
+        CHAT_URL,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": '{"name": "Kitchen", "domain": "light"}',
+                    }
+                }
+            ]
+        },
+    )
+    task = GenDataTask(
+        name="Light state",
+        instructions="Generate data",
+        structure=probatio.Schema(
+            {
+                probatio.Required("name"): selector.TextSelector(),
+                probatio.Required("domain"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=["light", "switch"])
+                ),
+            }
+        ),
+    )
+
+    # Act
+    result = await entity._async_generate_data(task, _chat_log(hass))
+
+    # Assert: the task completes and the selectors converted to JSON schema
+    assert result.data == {"name": "Kitchen", "domain": "light"}
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    schema = data["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["name"]["type"] == "string"
+    assert schema["properties"]["domain"] == {
+        "type": "string",
+        "enum": ["light", "switch"],
+    }
 
 
 async def test_generate_data_invalid_json(

@@ -235,6 +235,10 @@ def test_tools_to_mistral_with_selector_parameters() -> None:
     # Arrange
     tool = _SelectorTool()
 
+    # Act & Assert: without a serializer the unhashable selector raises
+    with pytest.raises(TypeError, match="unhashable"):
+        tools_to_mistral([tool])
+
     # Act
     tools = tools_to_mistral([tool], custom_serializer=llm.selector_serializer)
 

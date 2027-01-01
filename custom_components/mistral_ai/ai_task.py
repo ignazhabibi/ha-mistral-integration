@@ -17,6 +17,7 @@ from homeassistant.components.conversation import ChatLog
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
@@ -82,11 +83,21 @@ class MistralAITaskEntity(AITaskEntity):
             messages = await content_to_messages(self.hass, chat_log.content, model)
             payload = build_chat_payload(self._subentry.data, messages)
             if task.structure is not None:
+                # Structure fields arrive as selector instances (the AI task
+                # service wraps every field in one); they only convert to JSON
+                # schema with a serializer. Prefer the one of the LLM API on
+                # the chat log and fall back to Home Assistant's own selector
+                # serializer, which AI task chat logs do not carry.
+                serializer = (
+                    chat_log.llm_api.custom_serializer if chat_log.llm_api else None
+                ) or llm.selector_serializer
                 payload["response_format"] = {
                     "type": "json_schema",
                     "json_schema": {
                         "name": re.sub(r"[^a-zA-Z0-9_-]", "_", task.name),
-                        "schema": probatio.to_json_schema(task.structure),
+                        "schema": probatio.to_json_schema(
+                            task.structure, custom_serializer=serializer
+                        ),
                     },
                 }
             data = await client.async_chat_completions(payload)
