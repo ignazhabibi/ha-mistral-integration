@@ -43,8 +43,8 @@ from custom_components.mistral_ai.models import (
     stt_timestamp_granularities,
     tts_languages,
     tts_response_formats,
+    voice_options,
 )
-from custom_components.mistral_ai.subentry_flows import _voice_options
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
@@ -690,9 +690,9 @@ async def test_subentry_reconfigure_duplicate_name(
 def test_voice_options_parsing() -> None:
     """Voice options are parsed defensively from the voices response."""
     # Assert
-    assert _voice_options({}) == []
-    assert _voice_options({"data": "nope"}) == []
-    assert _voice_options(
+    assert voice_options({}) == []
+    assert voice_options({"data": "nope"}) == []
+    assert voice_options(
         {
             "data": [
                 {"no_id": 1},

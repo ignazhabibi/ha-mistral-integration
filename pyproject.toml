@@ -22,6 +22,13 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
+    # Requirements of the HA platform integrations this integration forwards
+    # to (conversation, ai_task, tts, stt); needed to set up entities in tests.
+    "gazetteer-matcher==1.1.0",
+    "ha-ffmpeg==3.2.2",
+    "hassil==3.13.1",
+    "home-assistant-intents==2026.12.1",
+    "mutagen==1.48.1",
     "pre-commit==4.7.0",
     "pyright==1.1.414",
     "pytest-cov==7.1.0",

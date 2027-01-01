@@ -23,6 +23,38 @@ SUBENTRY_TYPE_AI_TASK = "ai_task"
 SUBENTRY_TYPE_TTS = "tts"
 SUBENTRY_TYPE_STT = "stt"
 
+# Platforms each subentry type forwards to.
+SUBENTRY_PLATFORMS: dict[str, list[str]] = {
+    SUBENTRY_TYPE_CONVERSATION: ["conversation"],
+    SUBENTRY_TYPE_AI_TASK: ["ai_task"],
+    SUBENTRY_TYPE_TTS: ["tts"],
+    SUBENTRY_TYPE_STT: ["stt"],
+}
+
+# Fallback language list for TTS/STT models that do not declare languages.
+# Codes are ISO 639-1, which match Home Assistant language codes for the
+# most common languages.
+DEFAULT_AUDIO_LANGUAGES = [
+    "ar",
+    "de",
+    "en",
+    "es",
+    "fr",
+    "hi",
+    "it",
+    "ja",
+    "ko",
+    "nl",
+    "pl",
+    "pt",
+    "ru",
+    "tr",
+    "zh",
+]
+
+# Maximum number of tool-call round trips per conversation turn.
+MAX_TOOL_CALL_ROUNDS = 10
+
 DEFAULT_MAX_TOKENS = 1024
 DEFAULT_PROMPT = (
     "You are a helpful voice assistant for a smart home. "

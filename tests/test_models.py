@@ -19,6 +19,7 @@ from custom_components.mistral_ai.models import (
     stt_supports_diarization,
     stt_timestamp_granularities,
     supports_temperature,
+    to_iso639_1,
     tts_languages,
     tts_offline_capable,
     tts_response_formats,
@@ -205,3 +206,13 @@ def test_stt_capabilities(models: list[dict[str, Any]]) -> None:
     assert stt_languages(_model("x")) == []
     assert stt_supports_diarization(_model("x")) is False
     assert stt_timestamp_granularities(_model("x")) == []
+
+
+def test_to_iso639_1() -> None:
+    """HA language codes are mapped to ISO 639-1 for the Mistral API."""
+    # Arrange & Act & Assert
+    assert to_iso639_1(None) is None
+    assert to_iso639_1("de") == "de"
+    assert to_iso639_1("pt-BR") == "pt"
+    assert to_iso639_1("zh_Hans") == "zh"
+    assert to_iso639_1("EN") == "en"
