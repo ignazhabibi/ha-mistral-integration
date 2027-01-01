@@ -88,6 +88,12 @@ section in `README.md`.
   and the confirmed changelog as `release-notes/vX.Y.Z.md` through a PR, then
   create the tag on the merged `main` commit: stable releases use `vX.Y.Z`,
   prereleases use `vX.Y.Z-alpha.N`, `-beta.N`, or `-rc.N`.
+- HACS `zip_release` assets must contain the integration files at the zip
+  root (build from inside `custom_components/<domain>/`, e.g.
+  `cd custom_components/mistral_ai && zip -r ../../mistral_ai.zip . -x
+  '*__pycache__*'`), not wrapped in a `<domain>/` folder: HACS extracts the
+  zip into `custom_components/<domain>/`, so a wrapped folder nests the
+  integration one level too deep and `manifest.json` is not found.
 - Write release notes as `# Changelog`, followed by only the applicable
   sections in this order: `### Breaking Changes 🚨`, `### New Features 💫`,
   `### Other Changes ☀️`, and `### Bug Fixes 🐞`. Omit empty sections instead
