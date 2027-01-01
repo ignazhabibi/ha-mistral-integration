@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import logging
+import wave
 from collections.abc import AsyncIterable
 
 from homeassistant.components.stt import (
@@ -32,6 +34,25 @@ from .const import (
 from .models import get_model, stt_languages, to_iso639_1
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _ensure_wav_container(audio: bytes, metadata: SpeechMetadata) -> bytes:
+    """Return the audio as a WAV container, wrapping raw PCM samples if needed.
+
+    Assist pipelines deliver raw PCM samples while the metadata declares the
+    WAV format; HTTP APIs expect a self-describing file, so add the RIFF
+    header built from the metadata unless the audio already is a WAV
+    container.
+    """
+    if audio[:4] == b"RIFF":
+        return audio
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(int(metadata.channel))
+        wav.setsampwidth(int(metadata.bit_rate) // 8)
+        wav.setframerate(int(metadata.sample_rate))
+        wav.writeframes(audio)
+    return buffer.getvalue()
 
 
 async def async_setup_entry(
@@ -101,7 +122,9 @@ class MistralSTTEntity(SpeechToTextEntity):
         self, metadata: SpeechMetadata, stream: AsyncIterable[bytes]
     ) -> SpeechResult:
         """Transcribe the audio stream with the Mistral transcription API."""
-        audio = b"".join([chunk async for chunk in stream])
+        audio = _ensure_wav_container(
+            b"".join([chunk async for chunk in stream]), metadata
+        )
         language = to_iso639_1(self._language or metadata.language)
         try:
             data = await self._entry.runtime_data.async_transcribe(

@@ -160,11 +160,27 @@ def to_iso639_1(language: str | None) -> str | None:
     return language.replace("_", "-").split("-")[0].lower()
 
 
+def _voice_language_codes(voice: dict[str, Any]) -> list[str]:
+    """Return the upper-cased primary language codes of a voice item."""
+    raw = voice.get("languages")
+    if not isinstance(raw, list):
+        return []
+    codes: list[str] = []
+    for code in cast(list[Any], raw):
+        if isinstance(code, str) and code:
+            primary = code.replace("_", "-").split("-")[0].upper()
+            if primary not in codes:
+                codes.append(primary)
+    return codes
+
+
 def voice_options(response: dict[str, Any]) -> list[SelectOptionDict]:
     """Build voice selector options from a voices response, defensively.
 
-    Returns value/label dicts for every entry with an ``id``; unparseable
-    responses yield an empty list so callers can fall back to free text.
+    Returns value/label dicts for every entry with an ``id``; the label
+    carries the voice's language codes (for example ``Lars (DE)``) so users
+    can pick a voice matching their language. Unparseable responses yield
+    an empty list so callers can fall back to free text.
     """
     data = response.get("data")
     if not isinstance(data, list):
@@ -174,11 +190,29 @@ def voice_options(response: dict[str, Any]) -> list[SelectOptionDict]:
         if not isinstance(item, dict):
             continue
         voice = cast(dict[str, Any], item)
-        if voice.get("id"):
-            options.append(
-                {
-                    "value": str(voice["id"]),
-                    "label": str(voice.get("name") or voice["id"]),
-                }
-            )
+        voice_id = voice.get("id")
+        if not isinstance(voice_id, str) or not voice_id:
+            continue
+        name = voice.get("name")
+        label = str(name) if isinstance(name, str) and name else voice_id
+        languages = _voice_language_codes(voice)
+        if languages:
+            label = f"{label} ({', '.join(languages)})"
+        options.append({"value": voice_id, "label": label})
     return options
+
+
+def voice_languages(response: dict[str, Any]) -> dict[str, list[str]]:
+    """Map voice ids to their primary language codes (upper-cased)."""
+    data = response.get("data")
+    if not isinstance(data, list):
+        return {}
+    result: dict[str, list[str]] = {}
+    for item in cast(list[Any], data):
+        if not isinstance(item, dict):
+            continue
+        voice = cast(dict[str, Any], item)
+        voice_id = voice.get("id")
+        if isinstance(voice_id, str) and voice_id:
+            result[voice_id] = _voice_language_codes(voice)
+    return result
