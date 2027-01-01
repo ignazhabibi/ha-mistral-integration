@@ -163,7 +163,7 @@ class MistralClient:
         message = data.get("message")
         if not isinstance(message, str) or not message:
             return None
-        if self._api_key in message:
+        if self._api_key and self._api_key in message:
             message = message.replace(self._api_key, "***")
         return message[:300]
 
@@ -402,11 +402,13 @@ class MistralClient:
 
         GET /v2/audio/voices is cursor-paginated: each page carries ``data``
         items and a ``next_page_token`` cursor. Pages are followed until the
-        cursor repeats or the page bound is reached, so large voice catalogs
-        are not truncated. Items keep their ``id`` (the voice_id used for
-        synthesis), ``name``, ``type`` and ``languages`` fields.
+        cursor repeats or the page bound is reached. Items are deduplicated
+        by their ``id`` (the voice_id used for synthesis) so a misbehaving
+        endpoint cannot duplicate entries; repetitions and bound truncation
+        are logged. Items keep their ``name``, ``type`` and ``languages``
+        fields.
         """
-        items: list[Any] = []
+        items: dict[str, dict[str, Any]] = {}
         page_token: str | None = None
         seen_tokens: set[str] = set()
         for _ in range(_MAX_VOICE_PAGES):
@@ -420,15 +422,25 @@ class MistralClient:
             if not isinstance(raw_page, list):
                 raise MistralError("Unexpected /v2/audio/voices response structure")
             next_token = response.get("next_page_token")
-            if isinstance(next_token, str) and next_token and next_token in seen_tokens:
-                # The endpoint repeats a cursor; stop before the page data
-                # would be duplicated in the voice list.
-                break
             for item in cast(list[Any], raw_page):
                 if isinstance(item, dict):
-                    items.append(cast(dict[str, Any], item))
+                    voice = cast(dict[str, Any], item)
+                    voice_id = voice.get("id")
+                    if isinstance(voice_id, str) and voice_id:
+                        items.setdefault(voice_id, voice)
+            if isinstance(next_token, str) and next_token and next_token in seen_tokens:
+                _LOGGER.warning(
+                    "Mistral AI voices endpoint repeated a page cursor; "
+                    "the voice list may be incomplete"
+                )
+                break
             if not isinstance(next_token, str) or not next_token:
                 break
             seen_tokens.add(next_token)
             page_token = next_token
-        return {"data": items}
+        else:
+            if page_token is not None:
+                _LOGGER.warning(
+                    "Mistral AI voices list truncated at %d pages", _MAX_VOICE_PAGES
+                )
+        return {"data": list(items.values())}

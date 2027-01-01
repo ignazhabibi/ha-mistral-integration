@@ -1097,6 +1097,46 @@ async def test_reconfigure_llm_api_suggested_filtered(
     assert api_field[CONF_LLM_HASS_API] == ""
 
 
+async def test_reconfigure_empty_voice_rejected(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """The reconfigure path also rejects an empty voice."""
+    # Arrange: unparseable voices response forces the free-text voice field
+    aioclient_mock.get(VOICES_URL, json={"unexpected": True})
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_MODEL: "voxtral-mini-tts-2603",
+                    CONF_VOICE: "old-voice",
+                    CONF_RESPONSE_FORMAT: "wav",
+                },
+                "subentry_type": SUBENTRY_TYPE_TTS,
+                "title": "Speaker",
+                "unique_id": "tts:speaker",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-2603"}
+    )
+    assert result["step_id"] == "options"
+
+    # Act: submit an empty voice
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_VOICE: "", CONF_RESPONSE_FORMAT: "wav"}
+    )
+
+    # Assert: the form is shown again with a field error, nothing saved
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_VOICE: "voice_required"}
+
+
 async def test_reconfigure_voice_suggested_filtered(
     hass, aioclient_mock, models_response: dict
 ) -> None:

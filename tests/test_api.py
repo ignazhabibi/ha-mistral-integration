@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -549,7 +550,7 @@ async def test_get_voices_follows_next_page_token(
 
 
 async def test_get_voices_stops_on_repeated_token(
-    aioclient_mock, client: MistralClient
+    aioclient_mock, client: MistralClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A repeating cursor stops pagination instead of looping forever."""
     # Arrange
@@ -559,11 +560,82 @@ async def test_get_voices_stops_on_repeated_token(
     )
 
     # Act
-    result = await client.async_get_voices()
+    with caplog.at_level(logging.WARNING):
+        result = await client.async_get_voices()
 
-    # Assert: the second page repeats the token, so only one page is read
+    # Assert: the second page repeats the token and is deduplicated away
     assert result["data"] == [{"id": "v1"}]
     assert len(aioclient_mock.mock_calls) == 2
+    assert "repeated a page cursor" in caplog.text
+
+
+async def test_get_voices_keeps_new_data_on_repeated_token(
+    aioclient_mock, client: MistralClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """New data on a repeated cursor is kept (deduplicated by voice id)."""
+    # Arrange: the specific page-2 mock must be registered first; the mock
+    # matcher checks registrations in order and a plain URL matches any query
+    aioclient_mock.get(
+        f"{VOICES_URL}?page_size=100&type=all&page_token=abc",
+        json={"data": [{"id": "v2"}], "next_page_token": "abc"},
+    )
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "v1"}], "next_page_token": "abc"},
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        result = await client.async_get_voices()
+
+    # Assert: page 2 data is kept, the repeated cursor stops pagination
+    assert result["data"] == [{"id": "v1"}, {"id": "v2"}]
+    assert "repeated a page cursor" in caplog.text
+
+
+async def test_get_voices_bound_warning(
+    aioclient_mock, client: MistralClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Hitting the page bound logs a truncation warning."""
+    # Arrange: ten pages with distinct cursors exhaust the page bound
+    calls = 0
+
+    async def _pages(method: str, url: URL, data: Any) -> AiohttpClientMockResponse:
+        nonlocal calls
+        calls += 1
+        return AiohttpClientMockResponse(
+            method,
+            url,
+            json={
+                "data": [{"id": f"v{calls}"}],
+                "next_page_token": f"t{calls}",
+            },
+        )
+
+    aioclient_mock.get(VOICES_URL, side_effect=_pages)
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        result = await client.async_get_voices()
+
+    # Assert: ten pages read, truncation logged
+    assert calls == 10
+    assert len(result["data"]) == 10
+    assert "truncated" in caplog.text
+
+
+async def test_client_error_message_truncated(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """The API error message is capped at 300 characters."""
+    # Arrange
+    aioclient_mock.post(TRANSCRIBE_URL, status=400, json={"message": "x" * 500})
+
+    # Act and assert
+    with pytest.raises(MistralError) as exc_info:
+        await client.async_transcribe(b"x", "a.wav", "m")
+    prefix = "Mistral API request failed (HTTP 400): "
+    assert str(exc_info.value) == prefix + "x" * 300
 
 
 async def test_get_voices_invalid_structure(

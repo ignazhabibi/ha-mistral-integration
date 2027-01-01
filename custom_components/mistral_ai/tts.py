@@ -71,6 +71,11 @@ class MistralTTSEntity(TextToSpeechEntity):
         """Load the voice list from the API into the entity cache."""
         try:
             response = await self._entry.runtime_data.async_get_voices()
+        except MistralAuthError:
+            # A rejected key must surface as reauth, not as a broken picker.
+            self._entry.async_start_reauth(self.hass)
+            self._voices = None
+            return
         except MistralError as err:
             _LOGGER.warning("Could not load voices from Mistral AI: %s", err)
             self._voices = None

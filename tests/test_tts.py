@@ -172,6 +172,26 @@ async def test_supported_voices_empty_list_warns(
     assert "no usable voices" in caplog.text
 
 
+async def test_supported_voices_auth_error_starts_reauth(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A 401 during the voices fetch starts reauth instead of breaking setup."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(VOICES_URL, status=401)
+
+    # Act
+    await entity._async_load_voices()
+
+    # Assert: no voice list, but a reauth flow was started
+    assert entity.async_get_supported_voices("en") is None
+    flows = hass.config_entries.flow.async_progress()
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)
+
+
 async def test_get_tts_audio(hass, aioclient_mock, models_response: dict) -> None:
     """Speech audio is generated and returned with its format."""
     # Arrange
