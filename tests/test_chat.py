@@ -15,7 +15,7 @@ from homeassistant.components.conversation import (
     UserContent,
 )
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import llm
+from homeassistant.helpers import llm, selector
 
 from custom_components.mistral_ai.chat import (
     build_chat_payload,
@@ -203,6 +203,52 @@ def test_tools_to_mistral() -> None:
     assert tools[0]["function"]["name"] == "HassTurnOn"
     assert tools[0]["function"]["description"] == "Turn on"
     assert "name" in tools[0]["function"]["parameters"]["properties"]
+
+
+class _SelectorTool(llm.Tool):
+    """A tool whose parameters contain a selector, like integration tools do."""
+
+    name = "HassSetDomain"
+    description = "Set a domain"
+    parameters = probatio.Schema(
+        {
+            probatio.Required("domain"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=["light", "switch"],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+    )
+
+    async def async_call(self, hass, tool_input, llm_context):
+        """Return a fixed result."""
+        return llm.ToolResult(data={})
+
+
+def test_tools_to_mistral_with_selector_parameters() -> None:
+    """Selector instances in tool parameters convert with the API serializer.
+
+    Without the serializer of the providing LLM API, probatio raises a
+    TypeError on the unhashable selector and the whole conversation fails.
+    """
+    # Arrange
+    tool = _SelectorTool()
+
+    # Act & Assert: without a serializer the unhashable selector raises
+    with pytest.raises(TypeError, match="unhashable"):
+        tools_to_mistral([tool])
+
+    # Act
+    tools = tools_to_mistral([tool], custom_serializer=llm.selector_serializer)
+
+    # Assert
+    parameters = tools[0]["function"]["parameters"]
+    assert parameters["properties"]["domain"] == {
+        "type": "string",
+        "enum": ["light", "switch"],
+    }
+    assert parameters["required"] == ["domain"]
 
 
 def test_extract_message_errors() -> None:
