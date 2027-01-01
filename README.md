@@ -4,7 +4,7 @@
 > Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.
 
 > [!NOTE]
-> **Status: released (0.2.1).** The integration is functional (config flow,
+> **Status: released (0.2.2).** The integration is functional (config flow,
 > conversation agents, AI tasks, TTS, and STT are implemented and tested).
 > It is still a young project — please report problems via the issue tracker.
 > Install via a HACS custom repository or manually; see
