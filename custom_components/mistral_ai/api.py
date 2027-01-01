@@ -166,15 +166,14 @@ class MistralClient:
     async def _request(
         self, method: str, path: str, *, setup: bool = False, **kwargs: Any
     ) -> dict[str, Any]:
-        """Perform a JSON request with the error taxonomy from PLAN.md 5.5.
+        """Perform a JSON request and translate failures into typed errors.
 
         Auth errors (401/403) always raise MistralAuthError, which triggers
         Home Assistant's reauth flow. Rate limits are not retried here; the
         caller respects Retry-After. Server and connection errors are
         retried with exponential backoff at runtime, but never during setup.
         Retries apply to all methods; for non-idempotent POSTs a lost
-        response can duplicate the request (accepted tradeoff, documented
-        in PR #1).
+        response can duplicate the request.
         """
         url = f"{self._base_url}{path}"
         headers = {"Authorization": f"Bearer {self._api_key}"}

@@ -38,6 +38,10 @@
 - Keep comments meaningful and scenario-specific. Explain non-obvious reasons
   and constraints; omit code paraphrases, agent reasoning notes, and abandoned
   implementation plans.
+- Code comments and docstrings must be self-contained: never reference
+  planning documents (such as PLAN.md), pull requests, issues, or review
+  processes. Describe behavior and design rationale inherent to the code
+  itself; process context belongs in PR descriptions and commit messages.
 
 ## Tests
 
