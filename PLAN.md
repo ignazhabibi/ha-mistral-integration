@@ -1,6 +1,6 @@
 # Plan: Eigene Home-Assistant-Integration für Mistral AI
 
-- **Version:** 1.2 (Review eingearbeitet + verbindliches Projekt-Tooling analog `vi_climate_devices`)
+- **Version:** 1.3 (Review eingearbeitet + Tooling + PR-#1-Review-Fixes)
 - **Stand:** 2027-01-01
 - **Status:** Zwei unabhängige Reviews abgeschlossen (GLM 5.3 und Mistral Large 4, je Reasoning Effort „high“); Findings in dieser Version eingearbeitet – siehe Changelog in Abschnitt 10
 - **Auftraggeber/Entscheider:** Michael (Produktentscheidungen sind verbindlich, siehe Abschnitt 3)
@@ -215,7 +215,7 @@ tests/                                         # pytest, hohe Abdeckung auf Flow
 ## 7. Roadmap (Phasen, in v1.1 aktualisiert)
 
 1. **Phase 0 – Scaffold & CI:** Ordnerstruktur, `manifest.json`, `quality_scale.yaml` (interne Checkliste), Pyright-strict-Setup, pytest-Grundgerüst, `brand/`-Assets. **Erste Entscheidung: Ziel-HA-Version = aktuelle stabile Core-Version** (Subentries seit 2025.1; Reconfigure-Schritt setzt neuere Version voraus). **Erledigt in v1.1-Tooling:** `pyproject.toml` (Ruff + Pyright strict), `pytest.ini`, `.pre-commit-config.yaml`, `scripts/quality_check.py` (Coverage-Gate >95 %/Modul, 100 % `config_flow.py`), `.github/workflows/validate.yml` (hassfest + HACS), `hacs.json`, `renovate.json`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md` – analog zum Referenz-Repo `vi_climate_devices`.
-2. **Phase 1 – Client:** `MistralClient` (Models-Cache mit TTL, Chat inkl. SSE als Context-Manager, Transkription via `aiohttp.FormData`, Speech, **Voices-Endpunkt**) + **Fehlerbehandlung nach 5.5** (Status-Mapping, Timeouts, Backoff) + Tests gegen gemockte Responses (Realdaten aus `mistral_models.json` als Fixture).
+2. **Phase 1 – Client:** `MistralClient` (Models-Cache mit TTL, Chat inkl. SSE als Context-Manager, Transkription via `aiohttp.FormData`, Speech, **Voices-Endpunkt**) + **Fehlerbehandlung nach 5.5** (Status-Mapping, Timeouts, Backoff) + Tests gegen gemockte Responses (Realdaten aus `mistral_models.json` als Fixture). ✅ **Erledigt** (Branch `feat/phase-1-mistral-client`): `api.py` mit allen fünf Endpunkten, Error-Taxonomie inkl. Runtime-Backoff, 35 Tests gegen `aioclient_mock` mit echter `/v1/models`-Fixture, 100 % Modul-Coverage, Quality-Gate (Ruff + Pyright strict + pytest) grün; CI um `quality-check`-Job ergänzt. Offen aus Phase 1: `config_flow` steht im Manifest vorerst auf `false` (folgt in Phase 2 mit 100 %-Pflicht).
 3. **Phase 2 – Config Flow Haupteintrag:** API-Key + Region, Verbindungstest (`test-before-configure`), Reauth, `unique-config-entry`, Offline-Verhalten nach 5.2.
 4. **Phase 3 – Subentry-Flows:** vier capability-gesteuerte Flows (User + Reconfigure) inkl. **TTS-Stimm-Auswahl**, Alias-Dedup-Konvention, Diarize-Validierung, Sprachcode-Mapping; `strings.json`/`icons.json`; **Subentry-Schema-Versionierung/Migration** als Aufgabe.
 5. **Phase 4 – Entities:** erst Conversation (inkl. Tool-Call-Loop), dann AI Task, TTS (mit Stimmen), STT (mit konkreter `supported_*`-Deklaration); Unique IDs aus `subentry_id`, `has_entity_name`, Unload/Reload, Modell-Verschwunden-Check.
@@ -265,6 +265,7 @@ Referenzen: **G** = Review GLM 5.3 (Finding-Nummer), **L** = Review Mistral Larg
 | Offener Punkt 8.2 umformuliert (Verifikationsfrage statt Verweis auf nicht existierende Annahme) | G-F11 |
 | SSE manuelles Parsen + `aiohttp.FormData` als Implementierungsnotizen in 5.3 | L-F11 |
 | **v1.2:** Verbindliches Projekt-Tooling angelegt (Domain `mistral_ai` entschieden): `pyproject.toml` (Ruff + Pyright strict, Python 3.14+, null Runtime-Dependencies), `pytest.ini`, `.pre-commit-config.yaml`, `scripts/quality_check.py` (Coverage-Gate), `.github/workflows/validate.yml`, `hacs.json`, `renovate.json`, `.gitignore`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md` – analog zum Referenz-Repo `ignazhabibi/vi_climate_devices`; Strict-Typing von mypy auf Pyright umgestellt | Auftraggeber-Entscheidung (gleiches Tooling wie Referenz-Repo) |
+| **v1.3:** PR-#1-Review-Findings eingearbeitet (beide Dual-Reviews): Streaming-eigener Timeout ohne Total-Limit (`STREAM_CONNECT_TIMEOUT`/`STREAM_SOCK_READ_TIMEOUT`), Stream-Pfad mit voller Error-Taxonomie (429 → `MistralRateLimitError`, 5xx/Transport → `MistralConnectionError`, Cancellation ungewrappt), JSON-/Base64-/SSE-Parserfehler als `MistralError`, Setup-429 mit Retry-After-Hinweis, Cache-Accessoren geben Kopien, `async_validate_api_key` füllt den Cache, negative Retry-After-Werte → `None`, CONTRIBUTING um `quality-check`-Job ergänzt. Akzeptierte Findings (PEP-758-Syntax durch `ruff format`, POST-Retry-Tradeoff im Docstring, Jitter vorerst weggelassen) im PR #1 dokumentiert | GLM-5.3-Review PR #1 (H1, M1–M3, N2–N6), Mistral-Large-4-Review PR #1 (F1–F10) |
 
 ---
 
