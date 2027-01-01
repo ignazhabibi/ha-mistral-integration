@@ -2,8 +2,30 @@
 
 DOMAIN = "mistral_ai"
 
+CONF_API_REGION = "api_region"
+
 DEFAULT_BASE_URL = "https://api.mistral.ai"
 DEFAULT_TIMEOUT = 60
+
+# Regional inference endpoints. Regional hosting costs 1.1x list price,
+# serves only models hosted in that region, and offers no Agents, Batch
+# or Files API.
+REGION_GLOBAL = "global"
+REGION_EU = "eu"
+REGION_US = "us"
+API_REGIONS = [REGION_GLOBAL, REGION_EU, REGION_US]
+DEFAULT_API_REGION = REGION_GLOBAL
+REGION_BASE_URLS = {
+    REGION_GLOBAL: DEFAULT_BASE_URL,
+    REGION_EU: "https://api.eu.mistral.ai",
+    REGION_US: "https://api.us.mistral.ai",
+}
+
+
+def api_base_url(region: str | None) -> str:
+    """Return the base URL for a region; unknown regions fall back to global."""
+    return REGION_BASE_URLS.get(region or DEFAULT_API_REGION, DEFAULT_BASE_URL)
+
 
 MODELS_PATH = "/v1/models"
 CHAT_PATH = "/v1/chat/completions"

@@ -6,9 +6,11 @@
   configuration in `pyproject.toml`; do not duplicate their mechanically
   enforceable rules here.
 - The complete production integration directory and `scripts` are checked
-  with Pyright strict; tests remain in standard type-checking mode. The
-  Home Assistant cached-property override documented in `pyproject.toml` is
-  the only project-wide strict-rule exception.
+  with Pyright strict; tests remain in standard type-checking mode.
+  Strict-rule exceptions are limited to the targeted, documented
+  `# pyright: ignore` comments listed in `pyproject.toml` (the Home Assistant
+  cached-property override and HA helper member types pyright cannot
+  resolve).
 - Prefer precise types and built-in generics. Avoid expanding `Any` usage;
   tighten existing typing incrementally. Use a typed config entry alias
   (`type MistralConfigEntry = ConfigEntry[MistralClient]`) everywhere a config
