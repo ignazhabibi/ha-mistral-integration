@@ -58,8 +58,6 @@ async def _setup(
 ) -> MockConfigEntry:
     """Add and set up the entry with mocked models and voices endpoints."""
     assert await async_setup_component(hass, "homeassistant", {})
-    # The TTS integration keeps a cache directory below the config dir.
-    Path(hass.config.path("tts")).mkdir(parents=True, exist_ok=True)
     entry.add_to_hass(hass)
     aioclient_mock.get(MODELS_URL, json=models_response)
     aioclient_mock.get(
