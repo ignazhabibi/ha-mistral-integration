@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import pytest
@@ -18,3 +19,16 @@ def _tts_cache_dir(hass: HomeAssistant) -> None:
     for every test.
     """
     Path(hass.config.path("tts")).mkdir(parents=True, exist_ok=True)
+
+
+@pytest.fixture(autouse=True)
+async def _drain_pending_tasks(hass: HomeAssistant) -> AsyncGenerator[None]:
+    """Drain pending tasks before the cleanup verification runs.
+
+    Subentry changes reload the config entry through the update listener.
+    That reload task must finish within the test; otherwise it is still in
+    flight when Home Assistant stops and schedules storage writes during
+    shutdown, which fails the lingering timer verification.
+    """
+    yield
+    await hass.async_block_till_done()
