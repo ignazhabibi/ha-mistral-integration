@@ -43,6 +43,7 @@ from custom_components.mistral_ai.models import (
     stt_timestamp_granularities,
     tts_languages,
     tts_response_formats,
+    voice_languages,
     voice_options,
 )
 
@@ -727,6 +728,46 @@ def test_voice_options_parsing() -> None:
             ]
         }
     ) == [{"value": "v1", "label": "Voice"}, {"value": "v2", "label": "v2"}]
+
+
+def test_voice_options_language_labels() -> None:
+    """Voice labels carry their language codes for language-aware picking."""
+    # Act
+    options = voice_options(
+        {
+            "data": [
+                {"id": "lars", "name": "Lars", "languages": ["de"]},
+                {"id": "marc", "name": "Marc", "languages": ["en-US", "en"]},
+                {"id": "no-lang", "name": "Ohne"},
+                {"id": "regional", "languages": ["de-DE", "de_at"]},
+            ]
+        }
+    )
+
+    # Assert: primary codes, upper-cased, deduplicated; no languages = plain
+    assert options == [
+        {"value": "lars", "label": "Lars (DE)"},
+        {"value": "marc", "label": "Marc (EN)"},
+        {"value": "no-lang", "label": "Ohne"},
+        {"value": "regional", "label": "regional (DE)"},
+    ]
+
+
+def test_voice_languages_mapping() -> None:
+    """Voice languages are mapped by voice id for picker ordering."""
+    # Act & Assert
+    assert voice_languages({}) == {}
+    assert voice_languages({"data": "nope"}) == {}
+    assert voice_languages(
+        {
+            "data": [
+                {"id": "lars", "languages": ["de"]},
+                {"id": "marc", "languages": ["en-US"]},
+                {"no_id": True},
+                "string",
+            ]
+        }
+    ) == {"lars": ["DE"], "marc": ["EN"]}
 
 
 def test_model_options_dedup() -> None:

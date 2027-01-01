@@ -220,6 +220,90 @@ async def test_get_tts_audio(hass, aioclient_mock, models_response: dict) -> Non
     assert data["language"] == "de"
 
 
+async def test_supported_options_and_default_options(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """The entity declares the voice option and pre-fills the configured voice."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    # Act & Assert
+    assert entity.supported_options == ["voice"]
+    assert entity.default_options == {"voice": "voice-1"}
+
+
+async def test_default_options_without_voice(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Without a configured voice no default options are pre-filled."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    # Act & Assert
+    assert entity.default_options is None
+
+
+async def test_get_tts_audio_options_voice_override(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A voice passed in the call options overrides the configured voice."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    encoded = base64.b64encode(b"wav-bytes").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act
+    await entity.async_get_tts_audio("Hallo", "de", {"voice": "other-voice"})
+
+    # Assert: the per-call voice wins over the configured default
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert data["voice_id"] == "other-voice"
+
+
+async def test_supported_voices_language_sorting(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Voices matching the requested language are sorted to the top."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        VOICES_URL,
+        json={
+            "data": [
+                {"id": "voice-en", "name": "Marc", "languages": ["en"]},
+                {"id": "voice-de", "name": "Lars", "languages": ["de"]},
+                {"id": "voice-none", "name": "Ohne"},
+            ]
+        },
+    )
+    await entity._async_load_voices()
+
+    # Act & Assert: German pipeline leads with the German voice, stable order
+    german = entity.async_get_supported_voices("de")
+    assert german is not None
+    assert [voice.voice_id for voice in german] == [
+        "voice-de",
+        "voice-en",
+        "voice-none",
+    ]
+    english = entity.async_get_supported_voices("en-US")
+    assert english is not None
+    assert [voice.voice_id for voice in english] == [
+        "voice-en",
+        "voice-de",
+        "voice-none",
+    ]
+
+
 async def test_get_tts_audio_error(hass, aioclient_mock, models_response: dict) -> None:
     """A Mistral API error surfaces as a HomeAssistantError."""
     # Arrange

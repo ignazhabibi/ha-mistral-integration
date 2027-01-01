@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import wave
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -30,7 +32,7 @@ from custom_components.mistral_ai.const import (
     DOMAIN,
     SUBENTRY_TYPE_STT,
 )
-from custom_components.mistral_ai.stt import MistralSTTEntity
+from custom_components.mistral_ai.stt import MistralSTTEntity, _ensure_wav_container
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
@@ -129,6 +131,38 @@ async def test_supported_audio_properties(
     assert entity.supported_sample_rates == [AudioSampleRates.SAMPLERATE_16000]
     assert entity.supported_channels == [AudioChannels.CHANNEL_MONO]
     assert "de" in entity.supported_languages
+
+
+def test_ensure_wav_container_wraps_raw_pcm() -> None:
+    """Raw PCM samples are wrapped in a WAV container built from metadata."""
+    # Arrange: 4 samples of 16-bit mono PCM
+    pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"
+
+    # Act
+    wav_bytes = _ensure_wav_container(pcm, _metadata())
+
+    # Assert: a readable WAV container with the metadata parameters
+    assert wav_bytes[:4] == b"RIFF"
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
+        assert wav.getframerate() == 16000
+        assert wav.readframes(4) == pcm
+
+
+def test_ensure_wav_container_passes_through_wav() -> None:
+    """Audio that already is a WAV container is passed through unchanged."""
+    # Arrange: build a real WAV container
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b"\x01\x00")
+    wav_bytes = buffer.getvalue()
+
+    # Act & Assert
+    assert _ensure_wav_container(wav_bytes, _metadata()) is wav_bytes
 
 
 async def test_process_audio_stream_success(
