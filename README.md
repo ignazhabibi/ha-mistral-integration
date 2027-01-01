@@ -4,10 +4,10 @@
 > Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.
 
 > [!WARNING]
-> **Status: in development.** This repository currently contains the binding
-> concept ([PLAN.md](PLAN.md)) and the project tooling. The integration code
-> itself is being implemented in phases (see PLAN.md section 7). Nothing here
-> is released or installable yet.
+> **Status: pre-release.** The integration is functional (config flow,
+> conversation agents, AI tasks, TTS, and STT are implemented and tested), but
+> no versioned release exists yet. Install at your own risk via a HACS custom
+> repository or manually; see [Installation](#installation).
 
 Mistral AI connects Home Assistant to the official
 [Mistral AI API](https://docs.mistral.ai). It provides conversation agents for
@@ -38,7 +38,7 @@ affiliated with, maintained by, or supported by Home Assistant either.
 - **Own lightweight client:** The API client uses Home Assistant's shared
   aiohttp session and has no runtime dependencies.
 
-## Planned functionality
+## Functionality
 
 | Platform | Functionality |
 | --- | --- |
@@ -56,22 +56,42 @@ Realtime audio models are out of scope for the initial release.
 
 ## Installation
 
-Once released, installation will be possible via the Home Assistant
-Marketplace (HACS) or manually by copying `custom_components/mistral_ai/`
-into your Home Assistant configuration directory. Until the first release,
-only the development setup below applies.
+### HACS (recommended)
+
+1. Install [HACS](https://hacs.xyz/) if you have not already.
+2. In HACS, open the menu (⋮) › **Custom repositories**.
+3. Add `https://github.com/ignazhabibi/ha-mistral-integration` as an
+   **Integration** repository and install "Mistral AI".
+4. Restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/mistral_ai/` from this repository into the
+`custom_components/` directory of your Home Assistant configuration and
+restart Home Assistant.
 
 ## Configuration
 
 1. Go to **Settings › Devices & services › Add integration › Mistral AI**.
-2. Enter your API key and select the API region. The connection is tested
-   before the entry is created.
-3. Open the entry and add subentries: a conversation agent, an AI task, a TTS
-   engine, or an STT engine. Each subentry asks only for the options its
-   selected model actually supports.
+2. Enter your API key and select the API region (global, EU, or US). The
+   connection is tested before the entry is created.
+3. Open the entry and add subentries via **Add entry** on the integration
+   card: a conversation agent, an AI task, a TTS engine, or an STT engine.
+   Each subentry asks only for the options its selected model actually
+   supports (for example temperature, reasoning effort, voice, language,
+   or diarization).
+4. Use the entities:
+   - **Conversation agents** appear as selectable agents in Assist
+     pipelines and can be called via `conversation.process`.
+   - **AI task entities** can be used with `ai_task.generate_data`.
+   - **TTS entities** can be picked as the voice of an Assist pipeline or
+     used with `tts.speak`.
+   - **STT entities** can be picked as the speech-to-text engine of an
+     Assist pipeline.
 
 Reauthentication happens at the account entry and keeps all subentries and
-their entities intact.
+their entities intact. The account entry can also be reconfigured (API key
+and region) from its three-dot menu.
 
 ## Data updates
 
@@ -85,9 +105,12 @@ when Assist or an action calls an entity. The model list from
   local fallback.
 - Available options depend on the models your API key can access and on the
   capabilities Mistral reports for them.
-- API usage creates costs on your Mistral account; per-instance `max_tokens`
-  limits are planned as a cost control.
-- Realtime transcription and realtime TTS models are not supported initially.
+- API usage creates costs on your Mistral account; use the per-instance
+  `max_tokens` option of conversation agents and AI tasks as a cost control.
+- Realtime transcription and realtime TTS models are not supported.
+- Conversation agents control Home Assistant only when a Home Assistant LLM
+  API is selected in the subentry (the default); choosing "None" creates an
+  agent without tool access.
 
 ## Troubleshooting
 
