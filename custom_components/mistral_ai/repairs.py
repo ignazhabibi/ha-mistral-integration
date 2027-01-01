@@ -51,9 +51,14 @@ def async_check_subentry_models(
         ir.async_delete_issue(hass, DOMAIN, gone_issue)
         if model.get("deprecation"):
             replacement = model.get("deprecation_replacement_model")
-            replacement_hint = (
-                f" Successor model: {replacement}." if replacement else ""
-            )
+            placeholders = {
+                "model": model_id,
+                "name": subentry.title,
+            }
+            translation_key = "model_deprecated"
+            if replacement:
+                translation_key = "model_deprecated_replacement"
+                placeholders["replacement"] = str(replacement)
             ir.async_create_issue(
                 hass,
                 DOMAIN,
@@ -62,12 +67,8 @@ def async_check_subentry_models(
                 config_subentry_id=subentry.subentry_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key="model_deprecated",
-                translation_placeholders={
-                    "model": model_id,
-                    "name": subentry.title,
-                    "replacement_hint": replacement_hint,
-                },
+                translation_key=translation_key,
+                translation_placeholders=placeholders,
             )
         else:
             ir.async_delete_issue(hass, DOMAIN, deprecated_issue)

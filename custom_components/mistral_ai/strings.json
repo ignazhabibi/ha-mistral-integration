@@ -204,7 +204,11 @@
     },
     "model_deprecated": {
       "title": "Model deprecated: {name}",
-      "description": "The model {model} configured for \"{name}\" is deprecated.{replacement_hint} Edit the subentry and choose a newer model."
+      "description": "The model {model} configured for \"{name}\" is deprecated. Edit the subentry and choose a newer model."
+    },
+    "model_deprecated_replacement": {
+      "title": "Model deprecated: {name}",
+      "description": "The model {model} configured for \"{name}\" is deprecated. Successor model: {replacement}. Edit the subentry and choose a newer model."
     }
   },
   "selector": {

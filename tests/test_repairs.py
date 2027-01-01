@@ -119,12 +119,38 @@ async def test_issue_for_deprecated_model(
 
     # Assert
     assert issue is not None
-    assert issue.translation_key == "model_deprecated"
-    placeholders = issue.translation_placeholders
-    assert placeholders is not None
-    assert placeholders["model"] == "voxtral-mini-2602"
-    assert "voxtral-mini-transcribe-3" in placeholders["replacement_hint"]
+    assert issue.translation_key == "model_deprecated_replacement"
+    assert issue.translation_placeholders == {
+        "model": "voxtral-mini-2602",
+        "name": "Assist",
+        "replacement": "voxtral-mini-transcribe-3",
+    }
     assert _issue(hass, f"model_gone_{subentry_id}") is None
+
+
+async def test_issue_for_deprecated_model_without_replacement(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A deprecated model without successor uses the plain deprecated issue."""
+    # Arrange: deprecation without a replacement model
+    no_replacement = json.loads(json.dumps(models_response))
+    for model in no_replacement["data"]:
+        if model["id"] == "voxtral-mini-2602":
+            model["deprecation_replacement_model"] = None
+    entry = _entry("voxtral-mini-2602", SUBENTRY_TYPE_STT)
+    await _setup(hass, aioclient_mock, no_replacement, entry)
+    subentry_id = next(iter(entry.subentries))
+
+    # Act
+    issue = _issue(hass, f"model_deprecated_{subentry_id}")
+
+    # Assert
+    assert issue is not None
+    assert issue.translation_key == "model_deprecated"
+    assert issue.translation_placeholders == {
+        "model": "voxtral-mini-2602",
+        "name": "Assist",
+    }
 
 
 async def test_issue_cleared_when_model_available_again(

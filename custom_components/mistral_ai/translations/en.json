@@ -1,0 +1,223 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Mistral AI",
+        "description": "Enter your Mistral AI API key. You can create one in the Mistral console.",
+        "data": {
+          "api_key": "API key",
+          "api_region": "API region"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Mistral AI",
+        "description": "The API key was rejected. Enter a new API key.",
+        "data": {
+          "api_key": "API key",
+          "api_region": "API region"
+        }
+      },
+      "reconfigure": {
+        "title": "Change Mistral AI connection",
+        "description": "Enter a new API key or choose a different API region.",
+        "data": {
+          "api_key": "API key",
+          "api_region": "API region"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid API key",
+      "cannot_connect": "Cannot connect to the Mistral API",
+      "already_configured": "This API key is already configured"
+    },
+    "abort": {
+      "already_configured": "This API key is already configured",
+      "reauth_successful": "Reauthentication successful",
+      "reconfigure_successful": "Reconfiguration successful"
+    }
+  },
+  "config_subentries": {
+    "conversation": {
+      "entry_type": "Conversation agent",
+      "initiate_flow": {
+        "user": "Add conversation agent",
+        "reconfigure": "Change conversation agent"
+      },
+      "step": {
+        "user": {
+          "title": "Add conversation agent",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "reconfigure": {
+          "title": "Change conversation agent",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "options": {
+          "title": "Conversation options",
+          "data": {
+            "prompt": "System prompt",
+            "temperature": "Temperature",
+            "max_tokens": "Max tokens",
+            "reasoning_effort": "Reasoning effort",
+            "llm_hass_api": "Home Assistant LLM API",
+            "streaming": "Stream responses"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "A conversation agent with this name already exists"
+      },
+      "abort": {
+        "model_not_found": "The selected model is no longer available",
+        "cannot_connect": "Cannot connect to the Mistral API",
+        "reconfigure_successful": "Reconfiguration successful"
+      }
+    },
+    "ai_task": {
+      "entry_type": "AI task",
+      "initiate_flow": {
+        "user": "Add AI task",
+        "reconfigure": "Change AI task"
+      },
+      "step": {
+        "user": {
+          "title": "Add AI task",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "reconfigure": {
+          "title": "Change AI task",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "options": {
+          "title": "AI task options",
+          "data": {
+            "temperature": "Temperature",
+            "max_tokens": "Max tokens"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "An AI task with this name already exists"
+      },
+      "abort": {
+        "model_not_found": "The selected model is no longer available",
+        "cannot_connect": "Cannot connect to the Mistral API",
+        "reconfigure_successful": "Reconfiguration successful"
+      }
+    },
+    "tts": {
+      "entry_type": "Text-to-speech",
+      "initiate_flow": {
+        "user": "Add text-to-speech",
+        "reconfigure": "Change text-to-speech"
+      },
+      "step": {
+        "user": {
+          "title": "Add text-to-speech",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "reconfigure": {
+          "title": "Change text-to-speech",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "options": {
+          "title": "Text-to-speech options",
+          "data": {
+            "voice": "Voice",
+            "language": "Language",
+            "response_format": "Audio format",
+            "instruction": "Style instruction"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "A text-to-speech configuration with this name already exists"
+      },
+      "abort": {
+        "model_not_found": "The selected model is no longer available",
+        "cannot_connect": "Cannot connect to the Mistral API",
+        "reconfigure_successful": "Reconfiguration successful"
+      }
+    },
+    "stt": {
+      "entry_type": "Speech-to-text",
+      "initiate_flow": {
+        "user": "Add speech-to-text",
+        "reconfigure": "Change speech-to-text"
+      },
+      "step": {
+        "user": {
+          "title": "Add speech-to-text",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "reconfigure": {
+          "title": "Change speech-to-text",
+          "data": {
+            "name": "Name",
+            "model": "Model"
+          }
+        },
+        "options": {
+          "title": "Speech-to-text options",
+          "data": {
+            "language": "Language",
+            "diarize": "Speaker diarization"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "A speech-to-text configuration with this name already exists"
+      },
+      "abort": {
+        "model_not_found": "The selected model is no longer available",
+        "cannot_connect": "Cannot connect to the Mistral API",
+        "reconfigure_successful": "Reconfiguration successful"
+      }
+    }
+  },
+  "issues": {
+    "model_gone": {
+      "title": "Model no longer available: {name}",
+      "description": "The model {model} configured for \"{name}\" is no longer offered by the Mistral API. Edit the subentry and choose an available model."
+    },
+    "model_deprecated": {
+      "title": "Model deprecated: {name}",
+      "description": "The model {model} configured for \"{name}\" is deprecated. Edit the subentry and choose a newer model."
+    },
+    "model_deprecated_replacement": {
+      "title": "Model deprecated: {name}",
+      "description": "The model {model} configured for \"{name}\" is deprecated. Successor model: {replacement}. Edit the subentry and choose a newer model."
+    }
+  },
+  "selector": {
+    "api_region": {
+      "options": {
+        "global": "Global",
+        "eu": "EU (eu.mistral.ai)",
+        "us": "US (us.mistral.ai)"
+      }
+    }
+  }
+}
