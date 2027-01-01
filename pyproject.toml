@@ -56,6 +56,9 @@ reportIncompatibleVariableOverride = "none"
 # TypedDict configs that pyright cannot fully resolve. Strict mode therefore
 # carries targeted `# pyright: ignore[reportUnknownMemberType]` comments at
 # those call sites in config_flow.py, subentry_flows.py and conversation.py.
+# Additionally, diagnostics.py carries one targeted
+# `# pyright: ignore[reportUnknownVariableType]` at the `async_redact_data`
+# import, whose PEP 695 generic overloads pyright cannot fully resolve.
 
 [tool.ruff]
 line-length = 88

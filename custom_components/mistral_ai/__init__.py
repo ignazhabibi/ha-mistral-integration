@@ -15,6 +15,7 @@ from .const import (
     SUBENTRY_PLATFORMS,
     api_base_url,
 )
+from .repairs import async_check_subentry_models
 
 type MistralConfigEntry = ConfigEntry[MistralClient]
 
@@ -43,10 +44,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
         base_url=api_base_url(entry.data.get(CONF_API_REGION, DEFAULT_API_REGION)),
     )
     try:
-        await client.async_get_models(setup=True)
+        models = await client.async_get_models(setup=True)
     except MistralError as err:
         raise ConfigEntryNotReady(f"Error setting up Mistral AI: {err}") from err
     entry.runtime_data = client
+    # Surface deprecated and disappeared models as repairs issues.
+    async_check_subentry_models(hass, entry, models)
     if platforms := _platforms_for_entry(entry):
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
     # Subentry changes (add, remove, reconfigure) reload the entry so the

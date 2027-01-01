@@ -197,6 +197,20 @@
       }
     }
   },
+  "issues": {
+    "model_gone": {
+      "title": "Model no longer available: {name}",
+      "description": "The model {model} configured for \"{name}\" is no longer offered by the Mistral API. Edit the subentry and choose an available model."
+    },
+    "model_deprecated": {
+      "title": "Model deprecated: {name}",
+      "description": "The model {model} configured for \"{name}\" is deprecated. Edit the subentry and choose a newer model."
+    },
+    "model_deprecated_replacement": {
+      "title": "Model deprecated: {name}",
+      "description": "The model {model} configured for \"{name}\" is deprecated. Successor model: {replacement}. Edit the subentry and choose a newer model."
+    }
+  },
   "selector": {
     "api_region": {
       "options": {
