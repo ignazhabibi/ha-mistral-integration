@@ -13,23 +13,23 @@
         "title": "Reauthenticate Mistral AI",
         "description": "The API key was rejected. Enter a new API key.",
         "data": {
-          "api_key": "API key",
-          "api_region": "API region"
+          "api_key": "[%key:component::mistral_ai::config::step::user::data::api_key%]",
+          "api_region": "[%key:component::mistral_ai::config::step::user::data::api_region%]"
         }
       },
       "reconfigure": {
         "title": "Change Mistral AI connection",
         "description": "Enter a new API key or choose a different API region.",
         "data": {
-          "api_key": "API key",
-          "api_region": "API region"
+          "api_key": "[%key:component::mistral_ai::config::step::user::data::api_key%]",
+          "api_region": "[%key:component::mistral_ai::config::step::user::data::api_region%]"
         }
       }
     },
     "error": {
       "invalid_auth": "Invalid API key",
       "cannot_connect": "Cannot connect to the Mistral API",
-      "already_configured": "This API key is already configured"
+      "already_configured": "[%key:component::mistral_ai::config::abort::already_configured%]"
     },
     "abort": {
       "already_configured": "This API key is already configured",

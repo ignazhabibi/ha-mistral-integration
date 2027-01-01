@@ -3,11 +3,12 @@
 > [!NOTE]
 > Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.
 
-> [!WARNING]
-> **Status: pre-release.** The integration is functional (config flow,
-> conversation agents, AI tasks, TTS, and STT are implemented and tested), but
-> no versioned release exists yet. Install at your own risk via a HACS custom
-> repository or manually; see [Installation](#installation).
+> [!NOTE]
+> **Status: released (0.2.0).** The integration is functional (config flow,
+> conversation agents, AI tasks, TTS, and STT are implemented and tested).
+> It is still a young project — please report problems via the issue tracker.
+> Install via a HACS custom repository or manually; see
+> [Installation](#installation).
 
 Mistral AI connects Home Assistant to the official
 [Mistral AI API](https://docs.mistral.ai). It provides conversation agents for
