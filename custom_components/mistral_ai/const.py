@@ -13,3 +13,8 @@ VOICES_PATH = "/v1/audio/voices"
 
 # Cache time-to-live for the GET /v1/models response, in seconds.
 MODELS_CACHE_TTL = 24 * 60 * 60
+
+# Streaming requests use no total timeout (LLM streams can run for minutes);
+# limits apply per connection and per socket read instead.
+STREAM_CONNECT_TIMEOUT = 10
+STREAM_SOCK_READ_TIMEOUT = 120

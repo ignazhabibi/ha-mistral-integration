@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from http import HTTPStatus
@@ -390,10 +391,13 @@ async def test_stream_chat_completions(aioclient_mock, client: MistralClient) ->
     assert data["stream"] is True
 
 
-async def test_stream_auth_error(aioclient_mock, client: MistralClient) -> None:
+@pytest.mark.parametrize("status", [401, 403])
+async def test_stream_auth_error(
+    aioclient_mock, client: MistralClient, status: int
+) -> None:
     """A streaming request with a rejected key raises MistralAuthError."""
     # Arrange
-    aioclient_mock.post(CHAT_URL, status=401)
+    aioclient_mock.post(CHAT_URL, status=status)
 
     # Act and assert
     with pytest.raises(MistralAuthError):
@@ -401,13 +405,13 @@ async def test_stream_auth_error(aioclient_mock, client: MistralClient) -> None:
             pass  # pragma: no cover
 
 
-async def test_stream_http_error(aioclient_mock, client: MistralClient) -> None:
-    """A streaming request with a server error raises MistralError."""
+async def test_stream_server_error(aioclient_mock, client: MistralClient) -> None:
+    """A streaming request with a server error raises MistralConnectionError."""
     # Arrange
     aioclient_mock.post(CHAT_URL, status=500)
 
     # Act and assert
-    with pytest.raises(MistralError, match="HTTP 500"):
+    with pytest.raises(MistralConnectionError, match="HTTP 500"):
         async for _ in client.async_stream_chat_completions({}):
             pass  # pragma: no cover
 
@@ -542,6 +546,7 @@ async def test_validate_api_key_ok(
 
     # Act and assert
     await client.async_validate_api_key()
+    assert client.get_cached_models() is not None
 
 
 async def test_validate_api_key_rejected(
@@ -561,3 +566,173 @@ def test_package_import() -> None:
     # Assert
     assert DOMAIN == "mistral_ai"
     assert integration.MistralConfigEntry is not None
+
+
+async def test_stream_rate_limit(aioclient_mock, client: MistralClient) -> None:
+    """A streaming 429 raises MistralRateLimitError with the parsed hint."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, status=429, headers={"Retry-After": "30"})
+
+    # Act and assert
+    with pytest.raises(MistralRateLimitError) as exc_info:
+        async for _ in client.async_stream_chat_completions({}):
+            pass  # pragma: no cover
+    assert exc_info.value.retry_after == 30.0
+
+
+@pytest.mark.parametrize("exc", [aiohttp.ClientConnectionError(), TimeoutError()])
+async def test_stream_transport_error(
+    aioclient_mock, client: MistralClient, exc: Exception
+) -> None:
+    """Transport failures in the stream surface as MistralConnectionError."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, exc=exc)
+
+    # Act and assert
+    with pytest.raises(MistralConnectionError):
+        async for _ in client.async_stream_chat_completions({}):
+            pass  # pragma: no cover
+
+
+async def test_stream_malformed_sse(aioclient_mock, client: MistralClient) -> None:
+    """A malformed SSE data frame raises MistralError without frame content."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, text="data: {broken\n\n")
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Malformed SSE"):
+        async for _ in client.async_stream_chat_completions({}):
+            pass  # pragma: no cover
+
+
+async def test_stream_cancellation_not_wrapped(
+    aioclient_mock, client: MistralClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task cancellation propagates as CancelledError and is never wrapped."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, text='data: {"a": 1}\n\n')
+
+    async def cancelled_iter(resp: aiohttp.ClientResponse) -> Any:
+        raise asyncio.CancelledError
+        yield  # pragma: no cover
+
+    monkeypatch.setattr("custom_components.mistral_ai.api._iter_sse", cancelled_iter)
+
+    # Act and assert
+    with pytest.raises(asyncio.CancelledError):
+        async for _ in client.async_stream_chat_completions({}):
+            pass  # pragma: no cover
+
+
+async def test_bad_json_response_not_retried(
+    aioclient_mock, client: MistralClient, models_url: str
+) -> None:
+    """An unparseable 200 response raises MistralError without retries."""
+    # Arrange
+    aioclient_mock.get(models_url, text="this is not json")
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Unexpected Mistral API response"):
+        await client.async_get_models()
+    assert aioclient_mock.call_count == 1
+
+
+async def test_negative_retry_after(
+    aioclient_mock, client: MistralClient, models_url: str
+) -> None:
+    """A negative Retry-After value is treated as absent."""
+    # Arrange
+    aioclient_mock.get(models_url, status=429, headers={"Retry-After": "-5"})
+
+    # Act and assert
+    with pytest.raises(MistralRateLimitError) as exc_info:
+        await client.async_get_models()
+    assert exc_info.value.retry_after is None
+
+
+async def test_rate_limit_setup_includes_hint(
+    aioclient_mock, client: MistralClient, models_url: str
+) -> None:
+    """During setup the 429 message carries the Retry-After hint."""
+    # Arrange
+    aioclient_mock.get(models_url, status=429, headers={"Retry-After": "60"})
+
+    # Act and assert
+    with pytest.raises(ConfigEntryNotReady, match="retry after 60s"):
+        await client.async_get_models(setup=True)
+
+
+async def test_backoff_progression(
+    aioclient_mock,
+    client: MistralClient,
+    models_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retries back off exponentially: 0.5s, then 1.0s."""
+    # Arrange
+    aioclient_mock.get(models_url, status=500)
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("custom_components.mistral_ai.api.sleep", fake_sleep)
+
+    # Act and assert
+    with pytest.raises(MistralConnectionError):
+        await client.async_get_models()
+    assert sleeps == [0.5, 1.0]
+
+
+async def test_speech_invalid_base64(aioclient_mock, client: MistralClient) -> None:
+    """Invalid base64 audio data raises MistralError."""
+    # Arrange
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": "!!!invalid!!!"})
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Unexpected"):
+        await client.async_speech(model="m", input_text="x", voice_id="v")
+
+
+async def test_cached_models_returns_copy(
+    aioclient_mock, client: MistralClient, models_response: dict, models_url: str
+) -> None:
+    """Mutating a returned list does not corrupt the cache."""
+    # Arrange
+    aioclient_mock.get(models_url, json=models_response)
+    await client.async_get_models()
+    cached = client.get_cached_models()
+    assert cached is not None
+
+    # Act
+    cached.clear()
+
+    # Assert
+    remaining = client.get_cached_models()
+    assert remaining is not None
+    assert len(remaining) == 71
+
+
+async def test_stream_empty_data_frame_skipped(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """An empty `data:` frame is skipped without error."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, text='data: {"a": 1}\n\ndata:\n\ndata: [DONE]\n\n')
+
+    # Act
+    chunks = [chunk async for chunk in client.async_stream_chat_completions({})]
+
+    # Assert
+    assert chunks == [{"a": 1}]
+
+
+async def test_stream_non_dict_frame(aioclient_mock, client: MistralClient) -> None:
+    """A non-object JSON data frame raises MistralError."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, text="data: 42\n\n")
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Unexpected SSE"):
+        async for _ in client.async_stream_chat_completions({}):
+            pass  # pragma: no cover

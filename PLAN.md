@@ -1,6 +1,6 @@
 # Plan: Eigene Home-Assistant-Integration für Mistral AI
 
-- **Version:** 1.2 (Review eingearbeitet + verbindliches Projekt-Tooling analog `vi_climate_devices`)
+- **Version:** 1.3 (Review eingearbeitet + Tooling + PR-#1-Review-Fixes)
 - **Stand:** 2027-01-01
 - **Status:** Zwei unabhängige Reviews abgeschlossen (GLM 5.3 und Mistral Large 4, je Reasoning Effort „high“); Findings in dieser Version eingearbeitet – siehe Changelog in Abschnitt 10
 - **Auftraggeber/Entscheider:** Michael (Produktentscheidungen sind verbindlich, siehe Abschnitt 3)
@@ -265,6 +265,7 @@ Referenzen: **G** = Review GLM 5.3 (Finding-Nummer), **L** = Review Mistral Larg
 | Offener Punkt 8.2 umformuliert (Verifikationsfrage statt Verweis auf nicht existierende Annahme) | G-F11 |
 | SSE manuelles Parsen + `aiohttp.FormData` als Implementierungsnotizen in 5.3 | L-F11 |
 | **v1.2:** Verbindliches Projekt-Tooling angelegt (Domain `mistral_ai` entschieden): `pyproject.toml` (Ruff + Pyright strict, Python 3.14+, null Runtime-Dependencies), `pytest.ini`, `.pre-commit-config.yaml`, `scripts/quality_check.py` (Coverage-Gate), `.github/workflows/validate.yml`, `hacs.json`, `renovate.json`, `.gitignore`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md` – analog zum Referenz-Repo `ignazhabibi/vi_climate_devices`; Strict-Typing von mypy auf Pyright umgestellt | Auftraggeber-Entscheidung (gleiches Tooling wie Referenz-Repo) |
+| **v1.3:** PR-#1-Review-Findings eingearbeitet (beide Dual-Reviews): Streaming-eigener Timeout ohne Total-Limit (`STREAM_CONNECT_TIMEOUT`/`STREAM_SOCK_READ_TIMEOUT`), Stream-Pfad mit voller Error-Taxonomie (429 → `MistralRateLimitError`, 5xx/Transport → `MistralConnectionError`, Cancellation ungewrappt), JSON-/Base64-/SSE-Parserfehler als `MistralError`, Setup-429 mit Retry-After-Hinweis, Cache-Accessoren geben Kopien, `async_validate_api_key` füllt den Cache, negative Retry-After-Werte → `None`, CONTRIBUTING um `quality-check`-Job ergänzt. Akzeptierte Findings (PEP-758-Syntax durch `ruff format`, POST-Retry-Tradeoff im Docstring, Jitter vorerst weggelassen) im PR #1 dokumentiert | GLM-5.3-Review PR #1 (H1, M1–M3, N2–N6), Mistral-Large-4-Review PR #1 (F1–F10) |
 
 ---
 

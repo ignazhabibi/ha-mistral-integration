@@ -74,4 +74,5 @@
 - When snapshots or `pytest-homeassistant` change, a green
   Linux CI run is required in addition to local validation. CI additionally
   validates the integration with Home Assistant's `hassfest` and the
-  Marketplace validation action (`hacs/action`).
+  Marketplace validation action (`hacs/action`), and runs the local quality
+  gate via the `quality-check` job.

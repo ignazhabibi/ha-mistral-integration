@@ -27,6 +27,8 @@ from .const import (
     MODELS_CACHE_TTL,
     MODELS_PATH,
     SPEECH_PATH,
+    STREAM_CONNECT_TIMEOUT,
+    STREAM_SOCK_READ_TIMEOUT,
     TRANSCRIPTIONS_PATH,
     VOICES_PATH,
 )
@@ -43,7 +45,12 @@ class MistralError(HomeAssistantError):
 
 
 class MistralAuthError(ConfigEntryAuthFailed):
-    """Raised when the Mistral API rejects the API key (HTTP 401/403)."""
+    """Raised when the Mistral API rejects the API key (HTTP 401/403).
+
+    During setup Home Assistant starts the reauth flow automatically.
+    Runtime callers (entities, services) must catch this error and start
+    reauth themselves via `entry.async_start_reauth(hass)`.
+    """
 
 
 class MistralRateLimitError(MistralError):
@@ -68,25 +75,39 @@ class _ModelsCache:
 
 
 def _parse_retry_after(value: str | None) -> float | None:
-    """Parse a Retry-After header value into seconds, if possible."""
+    """Parse a Retry-After delta-seconds value; HTTP-dates yield None."""
     if value is None:
         return None
     try:
-        return float(value)
+        seconds = float(value)
     except ValueError:
         return None
+    return seconds if seconds >= 0 else None
 
 
 async def _iter_sse(resp: aiohttp.ClientResponse) -> AsyncIterator[dict[str, Any]]:
-    """Yield parsed data dicts from a server-sent event stream."""
+    """Yield parsed data dicts from a server-sent event stream.
+
+    Raises:
+        MistralError: For malformed or non-object SSE data frames. Frame
+            content is never logged or included in the message.
+    """
     async for raw_line in resp.content:
-        line = raw_line.decode("utf-8").strip()
+        line = raw_line.decode("utf-8", errors="replace").strip()
         if not line.startswith("data:"):
             continue
         data = line.removeprefix("data:").strip()
+        if not data:
+            continue
         if data == "[DONE]":
             return
-        yield cast(dict[str, Any], json.loads(data))
+        try:
+            parsed = json.loads(data)
+        except json.JSONDecodeError as err:
+            raise MistralError("Malformed SSE data frame from the Mistral API") from err
+        if not isinstance(parsed, dict):
+            raise MistralError("Unexpected SSE data frame from the Mistral API")
+        yield parsed
 
 
 class MistralClient:
@@ -107,18 +128,17 @@ class MistralClient:
         self._timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT)
         self._models_cache: _ModelsCache | None = None
 
-    async def _handle_response(
-        self, resp: aiohttp.ClientResponse, *, setup: bool
-    ) -> dict[str, Any]:
-        """Translate an HTTP response into data or a typed exception."""
+    def _raise_for_status(self, resp: aiohttp.ClientResponse, *, setup: bool) -> None:
+        """Raise the typed exception for an error status, else return."""
         if resp.status in _AUTH_STATUSES:
             raise MistralAuthError(
                 f"Mistral API rejected the API key (HTTP {resp.status})"
             )
         if resp.status == 429:
             retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+            hint = f", retry after {retry_after:g}s" if retry_after is not None else ""
             if setup:
-                raise ConfigEntryNotReady("Mistral API rate limit exceeded")
+                raise ConfigEntryNotReady(f"Mistral API rate limit exceeded{hint}")
             raise MistralRateLimitError(retry_after)
         if resp.status >= 500:
             message = f"Mistral API server error (HTTP {resp.status})"
@@ -130,7 +150,18 @@ class MistralClient:
             if setup:
                 raise ConfigEntryNotReady(message)
             raise MistralError(message)
-        return cast(dict[str, Any], await resp.json())
+
+    async def _handle_response(
+        self, resp: aiohttp.ClientResponse, *, setup: bool
+    ) -> dict[str, Any]:
+        """Translate an HTTP response into data or a typed exception."""
+        self._raise_for_status(resp, setup=setup)
+        try:
+            return cast(dict[str, Any], await resp.json())
+        except (json.JSONDecodeError, aiohttp.ContentTypeError) as err:
+            raise MistralError(
+                f"Unexpected Mistral API response (HTTP {resp.status})"
+            ) from err
 
     async def _request(
         self, method: str, path: str, *, setup: bool = False, **kwargs: Any
@@ -141,6 +172,9 @@ class MistralClient:
         Home Assistant's reauth flow. Rate limits are not retried here; the
         caller respects Retry-After. Server and connection errors are
         retried with exponential backoff at runtime, but never during setup.
+        Retries apply to all methods; for non-idempotent POSTs a lost
+        response can duplicate the request (accepted tradeoff, documented
+        in PR #1).
         """
         url = f"{self._base_url}{path}"
         headers = {"Authorization": f"Bearer {self._api_key}"}
@@ -180,29 +214,29 @@ class MistralClient:
         if not force_refresh and self._models_cache is not None:
             age = time.monotonic() - self._models_cache.fetched_at
             if age < MODELS_CACHE_TTL:
-                return self._models_cache.models
+                return list(self._models_cache.models)
         data = await self._request("GET", MODELS_PATH, setup=setup)
         raw_models = data.get("data")
         if not isinstance(raw_models, list):
             raise MistralError("Unexpected /v1/models response structure")
         models = cast(list[dict[str, Any]], raw_models)
         self._models_cache = _ModelsCache(models=models, fetched_at=time.monotonic())
-        return models
+        return list(models)
 
     def get_cached_models(self) -> list[dict[str, Any]] | None:
-        """Return the cached model list without contacting the API."""
+        """Return a copy of the cached model list without contacting the API."""
         if self._models_cache is None:
             return None
-        return self._models_cache.models
+        return list(self._models_cache.models)
 
     async def async_validate_api_key(self) -> None:
-        """Validate the API key by fetching the model list in setup context.
+        """Validate the API key and fill the models cache (setup context).
 
         Raises:
             MistralAuthError: If the API key is rejected.
             ConfigEntryNotReady: If the API is unreachable or rate limiting.
         """
-        await self._request("GET", MODELS_PATH, setup=True)
+        await self.async_get_models(setup=True)
 
     async def async_chat_completions(
         self, payload: dict[str, Any], *, setup: bool = False
@@ -215,13 +249,21 @@ class MistralClient:
     ) -> AsyncGenerator[dict[str, Any]]:
         """Stream chat completion chunks as parsed SSE data dicts.
 
-        The HTTP connection is closed when the consumer stops iterating or
-        the task is cancelled, because the response is held in an async
-        context manager inside this async generator.
+        Uses a streaming-specific timeout without a total limit, so long
+        LLM streams are bounded per socket read instead of in total. Status
+        errors are mapped like in _request (without retries); transport
+        errors before the first chunk and mid-stream surface as
+        MistralConnectionError. The HTTP connection is closed when the
+        consumer stops iterating or the task is cancelled, because the
+        response is held in an async context manager inside this async
+        generator. Task cancellation propagates as CancelledError and is
+        never wrapped.
 
         Raises:
             MistralAuthError: If the API key is rejected.
-            MistralError: For other HTTP errors.
+            MistralRateLimitError: On HTTP 429, with the Retry-After hint.
+            MistralConnectionError: For HTTP 5xx and transport failures.
+            MistralError: For other HTTP errors and malformed SSE data.
         """
         stream_payload = {**payload, "stream": True}
         url = f"{self._base_url}{CHAT_PATH}"
@@ -229,17 +271,24 @@ class MistralClient:
             "Authorization": f"Bearer {self._api_key}",
             "Accept": "text/event-stream",
         }
-        async with self._session.post(
-            url, json=stream_payload, headers=headers, timeout=self._timeout
-        ) as resp:
-            if resp.status in _AUTH_STATUSES:
-                raise MistralAuthError(
-                    f"Mistral API rejected the API key (HTTP {resp.status})"
-                )
-            if resp.status >= 400:
-                raise MistralError(f"Mistral API request failed (HTTP {resp.status})")
-            async for chunk in _iter_sse(resp):
-                yield chunk
+        timeout = aiohttp.ClientTimeout(
+            total=None,
+            connect=STREAM_CONNECT_TIMEOUT,
+            sock_read=STREAM_SOCK_READ_TIMEOUT,
+        )
+        try:
+            async with self._session.post(
+                url, json=stream_payload, headers=headers, timeout=timeout
+            ) as resp:
+                self._raise_for_status(resp, setup=False)
+                async for chunk in _iter_sse(resp):
+                    yield chunk
+        except HomeAssistantError:
+            raise
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise MistralConnectionError(
+                f"Error streaming from the Mistral API: {err}"
+            ) from err
 
     async def async_transcribe(
         self,
@@ -293,7 +342,12 @@ class MistralClient:
         audio_data = data.get("audio_data")
         if not isinstance(audio_data, str):
             raise MistralError("Unexpected /v1/audio/speech response structure")
-        return base64.b64decode(audio_data)
+        try:
+            return base64.b64decode(audio_data, validate=True)
+        except ValueError as err:
+            raise MistralError(
+                "Unexpected /v1/audio/speech response structure"
+            ) from err
 
     async def async_get_voices(
         self, *, cursor: str | None = None, setup: bool = False
