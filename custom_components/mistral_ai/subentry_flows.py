@@ -231,6 +231,12 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             else None
         )
         if user_input is not None:
+            if errors := self._options_errors(user_input):
+                return self.async_show_form(
+                    step_id="options",
+                    data_schema=await self._async_options_schema(model, user_input),
+                    errors=errors,
+                )
             data = {CONF_MODEL: self._model_id, **user_input}
             if self.source == SOURCE_RECONFIGURE:
                 # Full replace: keys unsupported by a newly chosen model must
@@ -253,6 +259,10 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             step_id="options",
             data_schema=await self._async_options_schema(model, suggested),
         )
+
+    def _options_errors(self, user_input: dict[str, Any]) -> dict[str, str]:
+        """Return form errors for submitted options; empty means valid."""
+        return {}
 
 
 def _temperature_field(
@@ -365,6 +375,13 @@ class TTSSubentryFlow(MistralSubentryFlow):
 
     subentry_type = SUBENTRY_TYPE_TTS
     capability = "audio_speech"
+
+    def _options_errors(self, user_input: dict[str, Any]) -> dict[str, str]:
+        """Reject an empty voice; speech synthesis requires a voice ID."""
+        voice = user_input.get(CONF_VOICE)
+        if not isinstance(voice, str) or not voice.strip():
+            return {CONF_VOICE: "voice_required"}
+        return {}
 
     def models(self) -> list[Model]:
         """Return cached models, filtered to offline-capable TTS models."""

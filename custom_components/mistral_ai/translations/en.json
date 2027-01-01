@@ -150,7 +150,8 @@
         }
       },
       "error": {
-        "already_configured": "A text-to-speech configuration with this name already exists"
+        "already_configured": "A text-to-speech configuration with this name already exists",
+        "voice_required": "Please choose or enter a voice; speech synthesis requires a voice ID"
       },
       "abort": {
         "model_not_found": "The selected model is no longer available",

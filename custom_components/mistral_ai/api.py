@@ -38,6 +38,23 @@ _LOGGER = logging.getLogger(__name__)
 _AUTH_STATUSES = (401, 403)
 _RUNTIME_ATTEMPTS = 3
 _RETRY_BASE_DELAY = 0.5
+# Bound for following the voices cursor so a misbehaving endpoint cannot
+# loop forever; accounts rarely have more than a few hundred voices.
+_MAX_VOICE_PAGES = 10
+# Content types for the transcription upload, by file extension.
+_AUDIO_CONTENT_TYPES = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "flac": "audio/flac",
+    "ogg": "audio/ogg",
+    "webm": "audio/webm",
+}
+
+
+def _audio_content_type(filename: str) -> str:
+    """Return the upload content type for an audio filename by extension."""
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    return _AUDIO_CONTENT_TYPES.get(extension, "application/octet-stream")
 
 
 class MistralError(HomeAssistantError):
@@ -128,7 +145,31 @@ class MistralClient:
         self._timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT)
         self._models_cache: _ModelsCache | None = None
 
-    def _raise_for_status(self, resp: aiohttp.ClientResponse, *, setup: bool) -> None:
+    async def _error_detail(self, resp: aiohttp.ClientResponse) -> str | None:
+        """Extract a short error description from an error response body.
+
+        Mistral error bodies carry a ``message`` field naming the rejected
+        parameter, which makes client errors (for example an invalid model
+        or language) diagnosable. The text contains no credentials; the API
+        key is scrubbed defensively and the text is truncated.
+        """
+        try:
+            raw = await resp.json()
+        except ValueError, aiohttp.ClientError:
+            return None
+        if not isinstance(raw, dict):
+            return None
+        data = cast(dict[str, Any], raw)
+        message = data.get("message")
+        if not isinstance(message, str) or not message:
+            return None
+        if self._api_key and self._api_key in message:
+            message = message.replace(self._api_key, "***")
+        return message[:300]
+
+    async def _raise_for_status(
+        self, resp: aiohttp.ClientResponse, *, setup: bool
+    ) -> None:
         """Raise the typed exception for an error status, else return."""
         if resp.status in _AUTH_STATUSES:
             raise MistralAuthError(
@@ -146,7 +187,10 @@ class MistralClient:
                 raise ConfigEntryNotReady(message)
             raise MistralConnectionError(message)
         if resp.status >= 400:
+            detail = await self._error_detail(resp)
             message = f"Mistral API request failed (HTTP {resp.status})"
+            if detail:
+                message = f"{message}: {detail}"
             if setup:
                 raise ConfigEntryNotReady(message)
             raise MistralError(message)
@@ -155,7 +199,7 @@ class MistralClient:
         self, resp: aiohttp.ClientResponse, *, setup: bool
     ) -> dict[str, Any]:
         """Translate an HTTP response into data or a typed exception."""
-        self._raise_for_status(resp, setup=setup)
+        await self._raise_for_status(resp, setup=setup)
         try:
             return cast(dict[str, Any], await resp.json())
         except (json.JSONDecodeError, aiohttp.ContentTypeError) as err:
@@ -279,7 +323,7 @@ class MistralClient:
             async with self._session.post(
                 url, json=stream_payload, headers=headers, timeout=timeout
             ) as resp:
-                self._raise_for_status(resp, setup=False)
+                await self._raise_for_status(resp, setup=False)
                 async for chunk in _iter_sse(resp):
                     yield chunk
         except HomeAssistantError:
@@ -306,7 +350,7 @@ class MistralClient:
             "file",
             audio,
             filename=filename,
-            content_type="application/octet-stream",
+            content_type=_audio_content_type(filename),
         )
         if language is not None:
             form.add_field("language", language)
@@ -353,9 +397,50 @@ class MistralClient:
                 "Unexpected /v1/audio/speech response structure"
             ) from err
 
-    async def async_get_voices(
-        self, *, cursor: str | None = None, setup: bool = False
-    ) -> dict[str, Any]:
-        """Return one page of the cursor-paginated voices list."""
-        params = {"cursor": cursor} if cursor is not None else None
-        return await self._request("GET", VOICES_PATH, params=params, setup=setup)
+    async def async_get_voices(self, *, setup: bool = False) -> dict[str, Any]:
+        """Return all voices of the account as a ``{"data": [...]}`` mapping.
+
+        GET /v2/audio/voices is cursor-paginated: each page carries ``data``
+        items and a ``next_page_token`` cursor. Pages are followed until the
+        cursor repeats or the page bound is reached. Items are deduplicated
+        by their ``id`` (the voice_id used for synthesis) so a misbehaving
+        endpoint cannot duplicate entries; repetitions and bound truncation
+        are logged. Items keep their ``name``, ``type`` and ``languages``
+        fields.
+        """
+        items: dict[str, dict[str, Any]] = {}
+        page_token: str | None = None
+        seen_tokens: set[str] = set()
+        for _ in range(_MAX_VOICE_PAGES):
+            params: dict[str, Any] = {"page_size": 100, "type": "all"}
+            if page_token is not None:
+                params["page_token"] = page_token
+            response = await self._request(
+                "GET", VOICES_PATH, params=params, setup=setup
+            )
+            raw_page = response.get("data")
+            if not isinstance(raw_page, list):
+                raise MistralError("Unexpected /v2/audio/voices response structure")
+            next_token = response.get("next_page_token")
+            for item in cast(list[Any], raw_page):
+                if isinstance(item, dict):
+                    voice = cast(dict[str, Any], item)
+                    voice_id = voice.get("id")
+                    if isinstance(voice_id, str) and voice_id:
+                        items.setdefault(voice_id, voice)
+            if isinstance(next_token, str) and next_token and next_token in seen_tokens:
+                _LOGGER.warning(
+                    "Mistral AI voices endpoint repeated a page cursor; "
+                    "the voice list may be incomplete"
+                )
+                break
+            if not isinstance(next_token, str) or not next_token:
+                break
+            seen_tokens.add(next_token)
+            page_token = next_token
+        else:
+            if page_token is not None:
+                _LOGGER.warning(
+                    "Mistral AI voices list truncated at %d pages", _MAX_VOICE_PAGES
+                )
+        return {"data": list(items.values())}

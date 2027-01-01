@@ -46,7 +46,9 @@ affect the solution.
   `ConfigEntryAuthFailed` (setup) or a reauth prompt (runtime), 429 respects
   `Retry-After`, 5xx/timeout map to `ConfigEntryNotReady` (setup) or
   `HomeAssistantError` (runtime). Never log the API key, prompts, responses,
-  or audio content.
+  or audio content. 4xx exceptions may include the API's own error `message`
+  field, truncated and with the API key scrubbed, so client errors stay
+  diagnosable.
 - The production integration and `scripts` run under Pyright strict, while
   tests stay in standard type-checking mode; strict-mode exceptions are
   limited to the targeted, documented `# pyright: ignore` comments listed in

@@ -27,7 +27,7 @@ from custom_components.mistral_ai.diagnostics import (
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
-VOICES_URL = "https://api.mistral.ai/v1/audio/voices"
+VOICES_URL = "https://api.mistral.ai/v2/audio/voices"
 REDACTED = "**REDACTED**"
 
 

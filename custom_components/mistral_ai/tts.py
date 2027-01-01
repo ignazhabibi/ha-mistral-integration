@@ -53,7 +53,7 @@ class MistralTTSEntity(TextToSpeechEntity):
         self._attr_unique_id = subentry.subentry_id
         self._attr_name = subentry.title
         self._model_id = str(subentry.data[CONF_MODEL])
-        self._voice = str(subentry.data.get(CONF_VOICE, ""))
+        self._voice = str(subentry.data.get(CONF_VOICE, "")).strip()
         self._format = str(subentry.data.get(CONF_RESPONSE_FORMAT, "mp3"))
         self._instruction = subentry.data.get(CONF_INSTRUCTION)
         model = get_model(entry.runtime_data.get_cached_models() or [], self._model_id)
@@ -71,6 +71,11 @@ class MistralTTSEntity(TextToSpeechEntity):
         """Load the voice list from the API into the entity cache."""
         try:
             response = await self._entry.runtime_data.async_get_voices()
+        except MistralAuthError:
+            # A rejected key must surface as reauth, not as a broken picker.
+            self._entry.async_start_reauth(self.hass)
+            self._voices = None
+            return
         except MistralError as err:
             _LOGGER.warning("Could not load voices from Mistral AI: %s", err)
             self._voices = None
@@ -79,6 +84,10 @@ class MistralTTSEntity(TextToSpeechEntity):
             Voice(voice_id=option["value"], name=option["label"])
             for option in voice_options(response)
         ] or None
+        if self._voices is None:
+            # Every account has preset voices; an empty list means the
+            # response could not be parsed and the voice picker stays empty.
+            _LOGGER.warning("Mistral AI returned no usable voices")
 
     @callback
     def async_get_supported_voices(self, language: str) -> list[Voice] | None:
