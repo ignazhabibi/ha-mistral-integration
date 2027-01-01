@@ -322,6 +322,7 @@ class MistralClient:
         voice_id: str,
         response_format: str = "mp3",
         language: str | None = None,
+        instruction: str | None = None,
         setup: bool = False,
     ) -> bytes:
         """Generate speech audio and return the raw audio bytes.
@@ -337,6 +338,8 @@ class MistralClient:
         }
         if language is not None:
             payload["language"] = language
+        if instruction:
+            payload["instruction"] = instruction
         data = await self._request("POST", SPEECH_PATH, json=payload, setup=setup)
         audio_data = data.get("audio_data")
         if not isinstance(audio_data, str):

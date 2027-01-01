@@ -377,3 +377,96 @@ async def test_user_flow_form_snapshot(hass, snapshot) -> None:
         "errors": result["errors"],
         "fields": sorted(str(key) for key in result["data_schema"].schema),
     } == snapshot
+
+
+async def test_reconfigure_flow_success(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Reconfigure updates key, region and unique_id of the entry."""
+    # Arrange
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "old-key", CONF_API_REGION: "global"},
+        unique_id=_unique_id_for_key("old-key"),
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.get(MODELS_URL, json=models_response)
+    aioclient_mock.get(EU_MODELS_URL, json=models_response)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": entry.entry_id},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    # Act
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "new-key", CONF_API_REGION: "eu"}
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_API_KEY] == "new-key"
+    assert entry.data[CONF_API_REGION] == "eu"
+    assert entry.unique_id == _unique_id_for_key("new-key")
+
+
+async def test_reconfigure_flow_key_of_other_entry(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Reconfigure with another entry's key shows a form error."""
+    # Arrange
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "other-key", CONF_API_REGION: "global"},
+        unique_id=_unique_id_for_key("other-key"),
+    )
+    other.add_to_hass(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "old-key", CONF_API_REGION: "global"},
+        unique_id=_unique_id_for_key("old-key"),
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.get(MODELS_URL, json=models_response)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": entry.entry_id},
+    )
+
+    # Act
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "other-key"}
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "already_configured"}
+    assert entry.data[CONF_API_KEY] == "old-key"
+
+
+async def test_reconfigure_flow_invalid_auth(hass, aioclient_mock) -> None:
+    """Reconfigure with a rejected key shows the invalid_auth error."""
+    # Arrange
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "old-key", CONF_API_REGION: "global"},
+        unique_id=_unique_id_for_key("old-key"),
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.get(MODELS_URL, status=401)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": entry.entry_id},
+    )
+
+    # Act
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "bad-key"}
+    )
+
+    # Assert
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_API_KEY: "invalid_auth"}
+    assert entry.data[CONF_API_KEY] == "old-key"

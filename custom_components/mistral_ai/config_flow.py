@@ -6,8 +6,14 @@ import hashlib
 from typing import Any
 
 import probatio as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+)
 from homeassistant.const import CONF_API_KEY
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
 
@@ -17,7 +23,17 @@ from .const import (
     CONF_API_REGION,
     DEFAULT_API_REGION,
     DOMAIN,
+    SUBENTRY_TYPE_AI_TASK,
+    SUBENTRY_TYPE_CONVERSATION,
+    SUBENTRY_TYPE_STT,
+    SUBENTRY_TYPE_TTS,
     api_base_url,
+)
+from .subentry_flows import (
+    AITaskSubentryFlow,
+    ConversationSubentryFlow,
+    STTSubentryFlow,
+    TTSSubentryFlow,
 )
 
 
@@ -51,6 +67,19 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Return the subentry types this integration supports."""
+        return {
+            SUBENTRY_TYPE_CONVERSATION: ConversationSubentryFlow,
+            SUBENTRY_TYPE_AI_TASK: AITaskSubentryFlow,
+            SUBENTRY_TYPE_TTS: TTSSubentryFlow,
+            SUBENTRY_TYPE_STT: STTSubentryFlow,
+        }
+
     async def _async_validate(self, api_key: str, region: str) -> dict[str, str]:
         """Validate credentials; return form errors (empty on success)."""
         if not api_key:
@@ -63,6 +92,36 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
         except HomeAssistantError:
             return {"base": "cannot_connect"}
         return {}
+
+    async def _async_apply_credentials(
+        self,
+        entry: ConfigEntry,
+        user_input: dict[str, Any],
+        region: str,
+        reason: str,
+    ) -> tuple[dict[str, str], ConfigFlowResult | None]:
+        """Validate new credentials and update the entry on success.
+
+        Returns the form errors and, on success, the abort result. Only a
+        different entry holding the same key is a conflict; the entry being
+        updated itself must not match.
+        """
+        api_key = user_input[CONF_API_KEY].strip()
+        unique_id = _unique_id_for_key(api_key)
+        existing = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, unique_id
+        )
+        if existing is not None and existing.entry_id != entry.entry_id:
+            return {"base": "already_configured"}, None
+        errors = await self._async_validate(api_key, region)
+        if errors:
+            return errors, None
+        return {}, self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
+            entry,
+            unique_id=unique_id,
+            data_updates={CONF_API_KEY: api_key, CONF_API_REGION: region},
+            reason=reason,
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -99,30 +158,34 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         region = entry.data.get(CONF_API_REGION, DEFAULT_API_REGION)
         if user_input is not None:
-            api_key = user_input[CONF_API_KEY].strip()
             region = user_input.get(CONF_API_REGION, region)
-            unique_id = _unique_id_for_key(api_key)
-            # Only a different entry holding this key is a conflict; the
-            # reauth target itself must not match.
-            existing = self.hass.config_entries.async_entry_for_domain_unique_id(
-                DOMAIN, unique_id
+            errors, result = await self._async_apply_credentials(
+                entry, user_input, region, "reauth_successful"
             )
-            if existing is not None and existing.entry_id != entry.entry_id:
-                errors["base"] = "already_configured"
-            else:
-                errors = await self._async_validate(api_key, region)
-                if not errors:
-                    return self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
-                        entry,
-                        unique_id=unique_id,
-                        data_updates={
-                            CONF_API_KEY: api_key,
-                            CONF_API_REGION: region,
-                        },
-                        reason="reauth_successful",
-                    )
+            if result is not None:
+                return result
         return self.async_show_form(
             step_id="reauth_confirm",
+            data_schema=_key_schema(region),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle user-initiated reconfiguration of key and region."""
+        errors: dict[str, str] = {}
+        entry = self._get_reconfigure_entry()
+        region = entry.data.get(CONF_API_REGION, DEFAULT_API_REGION)
+        if user_input is not None:
+            region = user_input.get(CONF_API_REGION, region)
+            errors, result = await self._async_apply_credentials(
+                entry, user_input, region, "reconfigure_successful"
+            )
+            if result is not None:
+                return result
+        return self.async_show_form(
+            step_id="reconfigure",
             data_schema=_key_schema(region),
             errors=errors,
         )

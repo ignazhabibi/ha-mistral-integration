@@ -4,6 +4,31 @@ DOMAIN = "mistral_ai"
 
 CONF_API_REGION = "api_region"
 
+# Subentry data keys
+CONF_MODEL = "model"
+CONF_PROMPT = "prompt"
+CONF_TEMPERATURE = "temperature"
+CONF_MAX_TOKENS = "max_tokens"
+CONF_REASONING_EFFORT = "reasoning_effort"
+CONF_STREAMING = "streaming"
+CONF_VOICE = "voice"
+CONF_LANGUAGE = "language"
+CONF_RESPONSE_FORMAT = "response_format"
+CONF_INSTRUCTION = "instruction"
+CONF_DIARIZE = "diarize"
+
+# Subentry types
+SUBENTRY_TYPE_CONVERSATION = "conversation"
+SUBENTRY_TYPE_AI_TASK = "ai_task"
+SUBENTRY_TYPE_TTS = "tts"
+SUBENTRY_TYPE_STT = "stt"
+
+DEFAULT_MAX_TOKENS = 1024
+DEFAULT_PROMPT = (
+    "You are a helpful voice assistant for a smart home. "
+    "Answer in the same language the user speaks. Be concise."
+)
+
 DEFAULT_BASE_URL = "https://api.mistral.ai"
 DEFAULT_TIMEOUT = 60
 
