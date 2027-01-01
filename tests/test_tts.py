@@ -190,3 +190,34 @@ async def test_get_tts_audio_error(hass, aioclient_mock, models_response: dict) 
     # Act & Assert
     with pytest.raises(HomeAssistantError):
         await entity.async_get_tts_audio("Hallo", "de", {})
+
+
+async def test_get_tts_audio_without_voice(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """An empty voice configuration raises a speakable error."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: ""})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="No voice"):
+        await entity.async_get_tts_audio("Hallo", "de", {})
+
+
+async def test_get_tts_audio_auth_error_starts_reauth(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A runtime 401 starts the reauth flow and raises a speakable error."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(SPEECH_URL, status=401)
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="reauthentication"):
+        await entity.async_get_tts_audio("Hallo", "de", {})
+    flows = hass.config_entries.flow.async_progress()
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)

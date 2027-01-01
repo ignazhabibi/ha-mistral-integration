@@ -11,7 +11,10 @@ from unittest.mock import AsyncMock
 
 import probatio
 import pytest
-from homeassistant.components.conversation import ConversationInput
+from homeassistant.components.conversation import (
+    ConversationEntityFeature,
+    ConversationInput,
+)
 from homeassistant.const import CONF_API_KEY, CONF_LLM_HASS_API
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
@@ -583,3 +586,188 @@ async def test_handle_message_streaming_tool_call_loop(
     assert result.response.speech["plain"]["speech"] == "Light is on"
     assert fake_api.async_call_tool.call_count == 1
     assert calls == 2
+
+
+async def test_no_stale_answer_on_empty_followup_turn(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """An empty answer in a later turn must not repeat a previous answer."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: False})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    calls = 0
+
+    async def _responses(method: str, url: Any, data: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        content = "Old answer" if calls == 1 else ""
+        return AiohttpClientMockResponse(
+            method,
+            url,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    aioclient_mock.post(CHAT_URL, side_effect=_responses)
+
+    # Act: first turn answers normally
+    first = _user_input("First question")
+    first.conversation_id = "persistent-conversation"
+    result = await entity.internal_async_process(first)
+    assert result.response.speech["plain"]["speech"] == "Old answer"
+
+    # Act: second turn in the same conversation returns empty content
+    second = _user_input("Second question")
+    second.conversation_id = "persistent-conversation"
+
+    # Assert: speakable error instead of the stale first answer
+    with pytest.raises(HomeAssistantError, match="empty response"):
+        await entity.internal_async_process(second)
+
+
+async def test_control_feature_only_with_llm_api(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """CONTROL is advertised only when a LLM API is configured."""
+    # Arrange
+    with_api = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_LLM_HASS_API: "assist"})
+    await _setup(hass, aioclient_mock, models_response, with_api)
+    entity_with_api = _entity(with_api, hass)
+
+    without_api = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    without_api.add_to_hass(hass)
+    entity_without_api = _entity(without_api, hass)
+
+    # Act & Assert
+    assert entity_with_api.supported_features == ConversationEntityFeature.CONTROL
+    assert entity_without_api.supported_features == ConversationEntityFeature(0)
+
+
+async def test_runtime_auth_error_starts_reauth(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A runtime 401 starts the reauth flow and raises a speakable error."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: False})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(CHAT_URL, status=401)
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="reauthentication"):
+        await entity.internal_async_process(_user_input())
+    flows = hass.config_entries.flow.async_progress()
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)
+
+
+async def test_tool_calls_without_llm_api_speakable_error(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Tool calls without a configured LLM API raise a speakable error."""
+    # Arrange: opt-out agent (no LLM API) whose model still requests tools
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: False})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(
+        CHAT_URL,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "type": "function",
+                                "function": {"name": "T", "arguments": "{}"},
+                            }
+                        ],
+                    }
+                }
+            ]
+        },
+    )
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="no Home Assistant LLM API"):
+        await entity.internal_async_process(_user_input())
+
+
+async def test_translate_stream_flushes_pending_tool_calls(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Tool calls are flushed at stream end even without a finish reason."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    async def _chunks() -> AsyncGenerator[dict[str, Any]]:
+        yield {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call-1",
+                                "function": {"name": "T", "arguments": "{}"},
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        # Stream ends without a finish_reason chunk
+
+    # Act
+    deltas = [delta async for delta in entity._translate_stream(_chunks())]
+
+    # Assert: the pending tool call is flushed as a final delta
+    assert len(deltas) == 1
+    tool_calls = deltas[0].get("tool_calls")
+    assert tool_calls is not None
+    assert tool_calls[0].tool_name == "T"
+
+
+async def test_entity_linked_to_config_subentry(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Registry entries carry the config_subentry_id of their subentry."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    subentry_id = next(iter(entry.subentries))
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "conversation", DOMAIN, subentry_id
+    )
+    assert entity_id is not None
+
+    # Act
+    registry_entry = er.async_get(hass).async_get(entity_id)
+
+    # Assert
+    assert registry_entry is not None
+    assert registry_entry.config_subentry_id == subentry_id
+
+
+async def test_streaming_tool_calls_without_llm_api_speakable_error(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Streaming tool calls without a LLM API raise a speakable error."""
+    # Arrange: opt-out agent (no LLM API) in streaming mode
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: True})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    sse = (
+        'data: {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call-1", '
+        '"function": {"name": "T", "arguments": "{}"}}]}}]}\n\n'
+        'data: {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    aioclient_mock.post(CHAT_URL, text=sse)
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="no Home Assistant LLM API"):
+        await entity.internal_async_process(_user_input())

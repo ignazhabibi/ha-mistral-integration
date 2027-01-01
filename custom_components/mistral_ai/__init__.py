@@ -9,6 +9,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 
 from .api import MistralClient, MistralError
 from .const import (
+    ALL_PLATFORMS,
     CONF_API_REGION,
     DEFAULT_API_REGION,
     SUBENTRY_PLATFORMS,
@@ -62,7 +63,11 @@ async def _async_update_listener(
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> bool:
-    """Unload the Mistral AI config entry."""
-    if platforms := _platforms_for_entry(entry):
-        return await hass.config_entries.async_unload_platforms(entry, platforms)
-    return True
+    """Unload the Mistral AI config entry.
+
+    All known platforms are unloaded unconditionally: when the last
+    subentry of a type was deleted, the current subentries no longer imply
+    its platform, but the platform must still be unloaded. Unloading a
+    platform that was never forwarded is a no-op in Home Assistant.
+    """
+    return await hass.config_entries.async_unload_platforms(entry, ALL_PLATFORMS)

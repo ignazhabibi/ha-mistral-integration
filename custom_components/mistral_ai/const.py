@@ -31,13 +31,21 @@ SUBENTRY_PLATFORMS: dict[str, list[str]] = {
     SUBENTRY_TYPE_STT: ["stt"],
 }
 
+# All platforms this integration can forward to. Unloading always uses this
+# full set: when the last subentry of a type is deleted, the current
+# subentries no longer imply the platform, but it must still be unloaded.
+ALL_PLATFORMS: list[str] = sorted(
+    {platform for platforms in SUBENTRY_PLATFORMS.values() for platform in platforms}
+)
+
 # Fallback language list for TTS/STT models that do not declare languages.
 # Codes are ISO 639-1, which match Home Assistant language codes for the
-# most common languages.
+# most common languages. English comes first because it is the default
+# language of entities using this fallback.
 DEFAULT_AUDIO_LANGUAGES = [
-    "ar",
-    "de",
     "en",
+    "de",
+    "ar",
     "es",
     "fr",
     "hi",

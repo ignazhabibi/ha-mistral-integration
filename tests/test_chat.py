@@ -275,3 +275,26 @@ def test_parse_tool_calls_success() -> None:
     assert tool_calls[0].tool_name == "HassTurnOn"
     assert tool_calls[0].tool_args == {"name": "light"}
     assert tool_calls[0].id == "call-1"
+
+
+async def test_content_to_messages_non_image_attachment(hass, tmp_path: Path) -> None:
+    """Non-image attachments are rejected with a speakable error."""
+    # Arrange
+    document = tmp_path / "doc.pdf"
+    document.write_bytes(b"pdf-bytes")
+    content = [
+        UserContent(
+            content="Summarize this",
+            attachments=[
+                Attachment(
+                    media_content_id="media-source://local/doc.pdf",
+                    mime_type="application/pdf",
+                    path=document,
+                )
+            ],
+        )
+    ]
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="only images"):
+        await content_to_messages(hass, content, VISION_MODEL)

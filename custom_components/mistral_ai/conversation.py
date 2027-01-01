@@ -21,11 +21,11 @@ from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import intent, llm
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.ulid import ulid_now
 
 from . import MistralConfigEntry
-from .api import MistralClient, MistralError
+from .api import MistralAuthError, MistralClient, MistralError
 from .chat import (
     build_chat_payload,
     content_to_messages,
@@ -48,21 +48,22 @@ from .models import Model, get_model
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: MistralConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up one conversation entity per conversation subentry."""
-    async_add_entities(
-        MistralConversationEntity(entry, subentry)
-        for subentry in entry.subentries.values()
-        if subentry.subentry_type == SUBENTRY_TYPE_CONVERSATION
-    )
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_TYPE_CONVERSATION:
+            continue
+        async_add_entities(
+            [MistralConversationEntity(entry, subentry)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class MistralConversationEntity(ConversationEntity):
     """A Mistral AI conversation agent backed by one subentry."""
 
     _attr_has_entity_name = True
-    _attr_supported_features = ConversationEntityFeature.CONTROL
 
     def __init__(self, entry: MistralConfigEntry, subentry: ConfigSubentry) -> None:
         """Initialize the entity from its subentry configuration."""
@@ -74,6 +75,13 @@ class MistralConversationEntity(ConversationEntity):
         self._model_id = str(subentry.data[CONF_MODEL])
         # An empty value is the explicit opt-out from Home Assistant tools.
         self._llm_hass_api = subentry.data.get(CONF_LLM_HASS_API) or None
+        # Control of Home Assistant is only advertised when a LLM API is
+        # configured; otherwise the agent must not claim tool support.
+        self._attr_supported_features = (
+            ConversationEntityFeature.CONTROL
+            if self._llm_hass_api
+            else ConversationEntityFeature(0)
+        )
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -106,6 +114,13 @@ class MistralConversationEntity(ConversationEntity):
         )
         try:
             text = await self._async_run_turns(user_input, chat_log)
+        except MistralAuthError as err:
+            # Runtime auth failures must start the reauth flow; the entry
+            # handler cannot rely on setup-time handling for this.
+            self._entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(
+                "Mistral AI rejected the API key; reauthentication is required"
+            ) from err
         except MistralError as err:
             raise HomeAssistantError(f"Error talking to Mistral AI: {err}") from err
         response = intent.IntentResponse(language=user_input.language)
@@ -125,6 +140,10 @@ class MistralConversationEntity(ConversationEntity):
         results are fed back in the next round.
         """
         model = self._model()
+        # Content added from here on belongs to this turn; earlier content
+        # (previous turns of a persistent conversation) must not leak into
+        # the final answer of this turn.
+        turn_start = len(chat_log.content)
         for _ in range(MAX_TOOL_CALL_ROUNDS):
             messages = await content_to_messages(self.hass, chat_log.content, model)
             tools = (
@@ -140,11 +159,11 @@ class MistralConversationEntity(ConversationEntity):
                     user_input.agent_id, chat_log, payload
                 )
             if not made_tool_calls:
-                return self._final_text(chat_log.content)
+                return self._final_text(chat_log.content[turn_start:])
         raise HomeAssistantError("Too many tool call rounds without a final answer")
 
     def _final_text(self, content: list[Content]) -> str:
-        """Return the text of the last assistant message."""
+        """Return the text of the last assistant message of this turn."""
         for item in reversed(content):
             if isinstance(item, AssistantContent) and item.content:
                 return item.content
@@ -157,6 +176,11 @@ class MistralConversationEntity(ConversationEntity):
         data = await self._client.async_chat_completions(payload)
         message = extract_message(data)
         tool_calls = parse_tool_calls(message)
+        if tool_calls and chat_log.llm_api is None:
+            raise HomeAssistantError(
+                "The model requested tool calls, but no Home Assistant LLM API "
+                "is configured for this agent"
+            )
         content = AssistantContent(
             agent_id=agent_id,
             content=_text_or_none(message.get("content")),
@@ -177,11 +201,19 @@ class MistralConversationEntity(ConversationEntity):
         """Run one streaming round; return True when tools were called."""
         stream = self._client.async_stream_chat_completions(payload)
         made_tool_calls = False
-        async for content in chat_log.async_add_delta_content_stream(
-            agent_id, self._translate_stream(stream)
-        ):
-            if isinstance(content, AssistantContent) and content.tool_calls:
-                made_tool_calls = True
+        try:
+            async for content in chat_log.async_add_delta_content_stream(
+                agent_id, self._translate_stream(stream)
+            ):
+                if isinstance(content, AssistantContent) and content.tool_calls:
+                    made_tool_calls = True
+        except ValueError as err:
+            # The chat log raises a plain ValueError when tool calls arrive
+            # without a configured LLM API; make it a speakable error.
+            raise HomeAssistantError(
+                "The model requested tool calls, but no Home Assistant LLM API "
+                "is configured for this agent"
+            ) from err
         return made_tool_calls
 
     async def _translate_stream(
@@ -200,6 +232,11 @@ class MistralConversationEntity(ConversationEntity):
             first = cast(list[Any], choices)[0]
             if out := _choice_delta(first, pending):
                 yield out
+        # Defensive flush: if the stream ends without a tool_calls finish
+        # reason, emit the accumulated tool calls anyway instead of
+        # silently dropping them.
+        if pending:
+            yield {"tool_calls": [_build_tool_input(acc) for acc in pending.values()]}
 
 
 def _text_or_none(value: Any) -> str | None:

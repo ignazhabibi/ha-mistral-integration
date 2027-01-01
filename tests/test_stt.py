@@ -209,3 +209,22 @@ async def test_process_audio_stream_bad_response(
     # Assert
     assert result.text is None
     assert result.result is SpeechResultState.ERROR
+
+
+async def test_process_audio_stream_auth_error_starts_reauth(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A runtime 401 starts the reauth flow and returns an error result."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-transcribe-3-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(TRANSCRIBE_URL, status=401)
+
+    # Act
+    result = await entity.async_process_audio_stream(_metadata(), _audio_stream())
+
+    # Assert
+    assert result.result is SpeechResultState.ERROR
+    flows = hass.config_entries.flow.async_progress()
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)

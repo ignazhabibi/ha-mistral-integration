@@ -42,6 +42,10 @@ def _user_message(
         )
     parts: list[dict[str, Any]] = [{"type": "text", "text": item.content}]
     for mime_type, data in attachments:
+        if not mime_type.startswith("image/"):
+            raise HomeAssistantError(
+                f"Unsupported attachment type {mime_type}; only images can be sent"
+            )
         encoded = base64.b64encode(data).decode()
         parts.append(
             {

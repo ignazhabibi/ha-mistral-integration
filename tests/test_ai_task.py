@@ -237,3 +237,55 @@ async def test_generate_data_bad_response_structure(
     # Act & Assert
     with pytest.raises(HomeAssistantError, match="response structure"):
         await entity._async_generate_data(task, _chat_log(hass))
+
+
+async def test_generate_data_strips_code_fences(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Markdown code fences around the JSON answer are stripped."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(
+        CHAT_URL,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": '```json\n{"name": "Kitchen"}\n```',
+                    }
+                }
+            ]
+        },
+    )
+    task = GenDataTask(
+        name="test",
+        instructions="Generate data",
+        structure=probatio.Schema({probatio.Required("name"): str}),
+    )
+
+    # Act
+    result = await entity._async_generate_data(task, _chat_log(hass))
+
+    # Assert
+    assert result.data == {"name": "Kitchen"}
+
+
+async def test_generate_data_auth_error_starts_reauth(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A runtime 401 starts the reauth flow and raises a speakable error."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(CHAT_URL, status=401)
+    task = GenDataTask(name="test", instructions="Generate data")
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="reauthentication"):
+        await entity._async_generate_data(task, _chat_log(hass))
+    flows = hass.config_entries.flow.async_progress()
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)

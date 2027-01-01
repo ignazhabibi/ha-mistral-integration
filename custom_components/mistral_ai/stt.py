@@ -18,10 +18,10 @@ from homeassistant.components.stt import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
-from .api import MistralError
+from .api import MistralAuthError, MistralError
 from .const import (
     CONF_DIARIZE,
     CONF_LANGUAGE,
@@ -37,14 +37,16 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: MistralConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up one speech-to-text entity per STT subentry."""
-    async_add_entities(
-        MistralSTTEntity(entry, subentry)
-        for subentry in entry.subentries.values()
-        if subentry.subentry_type == SUBENTRY_TYPE_STT
-    )
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_TYPE_STT:
+            continue
+        async_add_entities(
+            [MistralSTTEntity(entry, subentry)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class MistralSTTEntity(SpeechToTextEntity):
@@ -109,6 +111,10 @@ class MistralSTTEntity(SpeechToTextEntity):
                 language=language,
                 diarize=self._diarize,
             )
+        except MistralAuthError:
+            self._entry.async_start_reauth(self.hass)
+            _LOGGER.warning("Mistral AI rejected the API key during transcription")
+            return SpeechResult(text=None, result=SpeechResultState.ERROR)
         except MistralError as err:
             _LOGGER.warning("Error transcribing audio with Mistral AI: %s", err)
             return SpeechResult(text=None, result=SpeechResultState.ERROR)

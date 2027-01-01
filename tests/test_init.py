@@ -19,8 +19,10 @@ from custom_components.mistral_ai.const import (
     CONF_API_REGION,
     CONF_MODEL,
     DOMAIN,
+    SUBENTRY_TYPE_AI_TASK,
     SUBENTRY_TYPE_CONVERSATION,
     SUBENTRY_TYPE_STT,
+    SUBENTRY_TYPE_TTS,
 )
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
@@ -155,6 +157,21 @@ async def test_setup_with_subentries_forwards_platforms(
                 "title": "Dictation",
                 "unique_id": "stt:dictation",
             },
+            {
+                "data": {CONF_MODEL: "mistral-5-0-flash"},
+                "subentry_type": SUBENTRY_TYPE_AI_TASK,
+                "title": "Structuring",
+                "unique_id": "ai_task:structuring",
+            },
+            {
+                "data": {
+                    CONF_MODEL: "voxtral-mini-tts-3-1",
+                    "voice": "voice-1",
+                },
+                "subentry_type": SUBENTRY_TYPE_TTS,
+                "title": "Speaker",
+                "unique_id": "tts:speaker",
+            },
         ],
     )
     entry.add_to_hass(hass)
@@ -173,6 +190,8 @@ async def test_setup_with_subentries_forwards_platforms(
         is not None
     )
     assert registry.async_get_entity_id("stt", DOMAIN, subentry_ids[1]) is not None
+    assert registry.async_get_entity_id("ai_task", DOMAIN, subentry_ids[2]) is not None
+    assert registry.async_get_entity_id("tts", DOMAIN, subentry_ids[3]) is not None
 
     # Act: unload removes the platform entities from the state machine
     entity_id = registry.async_get_entity_id("conversation", DOMAIN, subentry_ids[0])
@@ -224,3 +243,43 @@ async def test_subentry_change_reloads_entry(
         er.async_get(hass).async_get_entity_id("conversation", DOMAIN, subentry_id)
         is not None
     )
+
+
+async def test_subentry_removal_removes_entity(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Deleting the last subentry of a type removes its entity."""
+    # Arrange
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "test-key", CONF_API_REGION: "global"},
+        unique_id="test-unique-id",
+        subentries_data=[
+            {
+                "data": {CONF_MODEL: "mistral-5-0-flash"},
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assist",
+                "unique_id": "conversation:assist",
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.get(MODELS_URL, json=models_response)
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    subentry_id = next(iter(entry.subentries))
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "conversation", DOMAIN, subentry_id
+    )
+    assert entity_id is not None
+    assert hass.states.get(entity_id) is not None
+
+    # Act: delete the only conversation subentry
+    hass.config_entries.async_remove_subentry(entry, subentry_id)
+    await hass.async_block_till_done()
+
+    # Assert: the reload unloaded the platform and removed the entity state
+    assert entry.state is ConfigEntryState.LOADED
+    state = hass.states.get(entity_id)
+    assert state is None or state.state == "unavailable"

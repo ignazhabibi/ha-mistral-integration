@@ -17,26 +17,41 @@ from homeassistant.components.conversation import ChatLog
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
-from .api import MistralError
+from .api import MistralAuthError, MistralError
 from .chat import build_chat_payload, content_to_messages, extract_message
 from .const import CONF_MODEL, SUBENTRY_TYPE_AI_TASK
 from .models import get_model
 
 
+def _strip_code_fences(text: str) -> str:
+    """Strip optional markdown code fences from a model answer."""
+    stripped = text.strip()
+    if not stripped.startswith("```"):
+        return text
+    lines = stripped.splitlines()
+    # Drop the opening fence (``` or ```json) and a closing fence.
+    lines = lines[1:]
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+    return "\n".join(lines).strip()
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: MistralConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up one AI task entity per AI task subentry."""
-    async_add_entities(
-        MistralAITaskEntity(entry, subentry)
-        for subentry in entry.subentries.values()
-        if subentry.subentry_type == SUBENTRY_TYPE_AI_TASK
-    )
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_TYPE_AI_TASK:
+            continue
+        async_add_entities(
+            [MistralAITaskEntity(entry, subentry)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class MistralAITaskEntity(AITaskEntity):
@@ -75,6 +90,11 @@ class MistralAITaskEntity(AITaskEntity):
                     },
                 }
             data = await client.async_chat_completions(payload)
+        except MistralAuthError as err:
+            self._entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(
+                "Mistral AI rejected the API key; reauthentication is required"
+            ) from err
         except MistralError as err:
             raise HomeAssistantError(f"Error talking to Mistral AI: {err}") from err
         message = extract_message(data)
@@ -83,7 +103,7 @@ class MistralAITaskEntity(AITaskEntity):
         result_data: Any = text
         if task.structure is not None:
             try:
-                result_data = json.loads(text)
+                result_data = json.loads(_strip_code_fences(text))
             except ValueError as err:
                 raise HomeAssistantError(
                     "The model returned invalid JSON for the requested structure"
