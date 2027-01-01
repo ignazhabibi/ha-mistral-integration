@@ -66,7 +66,7 @@ class MistralTTSEntity(TextToSpeechEntity):
         self._attr_unique_id = subentry.subentry_id
         self._attr_name = subentry.title
         self._model_id = str(subentry.data[CONF_MODEL])
-        self._voice = str(subentry.data.get(CONF_VOICE, "")).strip()
+        self._voice = str(subentry.data.get(CONF_VOICE) or "").strip()
         self._format = str(subentry.data.get(CONF_RESPONSE_FORMAT, "mp3"))
         self._instruction = subentry.data.get(CONF_INSTRUCTION)
         model = get_model(entry.runtime_data.get_cached_models() or [], self._model_id)
