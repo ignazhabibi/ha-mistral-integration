@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from homeassistant.helpers.selector import SelectOptionDict
+
 Model = dict[str, Any]
 
 
@@ -144,3 +146,39 @@ def stt_timestamp_granularities(model: Model) -> list[str]:
     return _capability_list(
         model, "audio_transcription_capabilities", "timestamp_granularities"
     )
+
+
+def to_iso639_1(language: str | None) -> str | None:
+    """Map a Home Assistant language code to ISO 639-1 for the Mistral API.
+
+    Home Assistant codes may carry region or script subtags (for example
+    ``pt-BR`` or ``zh-Hans``); the Mistral API expects the plain language
+    subtag. ``None`` passes through as ``None``.
+    """
+    if language is None:
+        return None
+    return language.replace("_", "-").split("-")[0].lower()
+
+
+def voice_options(response: dict[str, Any]) -> list[SelectOptionDict]:
+    """Build voice selector options from a voices response, defensively.
+
+    Returns value/label dicts for every entry with an ``id``; unparseable
+    responses yield an empty list so callers can fall back to free text.
+    """
+    data = response.get("data")
+    if not isinstance(data, list):
+        return []
+    options: list[SelectOptionDict] = []
+    for item in cast(list[Any], data):
+        if not isinstance(item, dict):
+            continue
+        voice = cast(dict[str, Any], item)
+        if voice.get("id"):
+            options.append(
+                {
+                    "value": str(voice["id"]),
+                    "label": str(voice.get("name") or voice["id"]),
+                }
+            )
+    return options

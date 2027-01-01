@@ -58,32 +58,13 @@ from .models import (
     tts_offline_capable,
     tts_response_formats,
     tts_supports_instruction,
+    voice_options,
 )
 
 
 def _unique_id(subentry_type: str, name: str) -> str:
     """Return a subentry unique ID, unique within the parent entry."""
     return f"{subentry_type}:{name.strip().lower()}"
-
-
-def _voice_options(response: dict[str, Any]) -> list[SelectOptionDict]:
-    """Build voice selector options from a voices response, defensively."""
-    data = response.get("data")
-    if not isinstance(data, list):
-        return []
-    options: list[SelectOptionDict] = []
-    for item in cast(list[Any], data):
-        if not isinstance(item, dict):
-            continue
-        voice = cast(dict[str, Any], item)
-        if voice.get("id"):
-            options.append(
-                {
-                    "value": str(voice["id"]),
-                    "label": str(voice.get("name") or voice["id"]),
-                }
-            )
-    return options
 
 
 def _select_options(values: list[str]) -> list[SelectOptionDict]:
@@ -253,8 +234,10 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             data = {CONF_MODEL: self._model_id, **user_input}
             if self.source == SOURCE_RECONFIGURE:
                 # Full replace: keys unsupported by a newly chosen model must
-                # not linger from the previous configuration.
-                return self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
+                # not linger from the previous configuration. The entry's
+                # update listener reloads the entry after the update, so this
+                # aborts without scheduling a reload itself.
+                return self.async_update_and_abort(  # pyright: ignore[reportUnknownMemberType]
                     self.entry,
                     self._get_reconfigure_subentry(),
                     unique_id=_unique_id(self.subentry_type, self._name),
@@ -402,17 +385,15 @@ class TTSSubentryFlow(MistralSubentryFlow):
             # A failing voices endpoint must not break the flow; fall back
             # to the free-text voice field below.
             voices_response = {}
-        voice_options = _voice_options(voices_response)
-        if voice_options:
-            default_voice = self._suggested(
-                CONF_VOICE, suggested, voice_options[0]["value"]
-            )
-            if default_voice not in {option["value"] for option in voice_options}:
-                default_voice = voice_options[0]["value"]
+        voices = voice_options(voices_response)
+        if voices:
+            default_voice = self._suggested(CONF_VOICE, suggested, voices[0]["value"])
+            if default_voice not in {option["value"] for option in voices}:
+                default_voice = voices[0]["value"]
             schema[vol.Optional(CONF_VOICE, default=default_voice)] = (
                 selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
                     selector.SelectSelectorConfig(
-                        options=voice_options,
+                        options=voices,
                         mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 )
