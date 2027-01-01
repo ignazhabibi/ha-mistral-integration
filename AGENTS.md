@@ -93,6 +93,20 @@ section in `README.md`.
   of adding `None` entries. Each entry is
   ``- `short-sha` Summary. ([#PR](https://github.com/owner/repo/pull/PR))``.
 
+## Pull Request Reviews
+
+Every pull request requires two independent reviews before merge, each by a
+fresh subagent session with no prior context:
+
+1. one session on GLM 5.3 (`zai-glm-5-3`, reasoning effort high)
+2. one session on Mistral Large 4 (`mistral-large-4-0`, reasoning effort high)
+
+Both review the PR diff against PLAN.md, this file and CONTRIBUTING.md and
+report findings with severity (critical/high/medium/low) back to the
+coordinating session. Review sessions are read-only: they never modify files
+and never comment on the PR directly. Address critical and high findings
+before merge; document accepted medium/low findings in the PR body.
+
 ## Documentation Drift
 
 After changes to architecture, dependencies, setup, tests, CI, GitHub policy,
