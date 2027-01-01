@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mistral_ai"
-version = "0.2.1"
+version = "0.2.2"
 description = "Mistral AI integration for Home Assistant (conversation agents, AI tasks, TTS, STT)"
 authors = [
   { name = "Michael", email = "notme@bieber-home.net" },
