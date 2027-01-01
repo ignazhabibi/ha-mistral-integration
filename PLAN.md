@@ -1,0 +1,288 @@
+# Plan: Eigene Home-Assistant-Integration für Mistral AI
+
+- **Version:** 1.2 (Review eingearbeitet + verbindliches Projekt-Tooling analog `vi_climate_devices`)
+- **Stand:** 2027-01-01
+- **Status:** Zwei unabhängige Reviews abgeschlossen (GLM 5.3 und Mistral Large 4, je Reasoning Effort „high“); Findings in dieser Version eingearbeitet – siehe Changelog in Abschnitt 10
+- **Auftraggeber/Entscheider:** Michael (Produktentscheidungen sind verbindlich, siehe Abschnitt 3)
+- **Zweck dieses Dokuments:** Vollständiger, selbstkonstanter Plan inkl. Quellen, damit ein reviewender Agent das Konzept prüfen kann, ohne den bisherigen Chat-Verlauf zu kennen.
+
+---
+
+## 1. Ziel und Scope
+
+Eine **neue, eigene Custom Integration** für Home Assistant entwickeln, die Mistral AI über die offizielle Mistral-API anbindet. Die Integration soll:
+
+1. **Conversation Agents** (Assist), **AI Tasks**, **TTS** und **STT** unterstützen – jeweils mit **unabhängigen Konfigurationen** pro Instanz (z. B. mehrere Conversation-Agents mit unterschiedlichen Modellen/Prompts, mehrere TTS-Stimmen).
+2. Nach Möglichkeit **vollständig die Home-Assistant Quality Scale** erfüllen (https://contributors.home-assistant.io/core/quality-scale/rules/) – als interne Selbstverpflichtung und Checkliste (Rahmen siehe Abschnitt 6).
+3. **Modellabhängige Optionen sauber abbilden** (z. B. `reasoning_effort` statt/wie `temperature`, je nach Modell) – ohne Wartungsaufwand pro Modell und ohne schlechte UX.
+
+**Explizit nicht Ziel:** bestehende Integrationen zu forken oder zu migrieren. Es besteht keine Verbindung zur bestehenden Community-Integration SnarfNL/HA_MistralAI; diese diente nur als Negativbeispiel der Struktur (siehe 4).
+
+---
+
+## 2. Quellen
+
+### 2.1 Home-Assistant-Dokumentation (gelesen)
+
+| Quelle | Entnommene Erkenntnisse |
+|---|---|
+| https://contributors.home-assistant.io/core/integrations/ | Übersicht Integration-Build; Verweis auf Quality Scale, Tutorial, Lib-Build |
+| https://contributors.home-assistant.io/core/integrations/subentries/ | Config Subentries: `ConfigSubentryFlow`, `async_get_supported_subentry_types`, `entry.get_subentries_of_type()`, Entities mit `config_subentry_id`, `reconfigure`-Schritt mit `async_update_reload_and_abort`, `strings.json` unter `config_subentries` mit `entry_type`/`initiate_flow`. Subentries existieren seit HA 2025.1; der Reconfigure-Schritt setzt eine neuere Core-Version voraus |
+| https://developers.home-assistant.io/docs/config_entries_index | Config Entry Anatomy: `data`, `options`, `subentries`, `runtime_data` (statt `hass.data`), `async_forward_entry_setups` |
+| https://contributors.home-assistant.io/core/entities/conversation/ | `ConversationEntity`: `_async_handle_message(user_input, chat_log)`, `supported_languages` (Property, `"*"` = MATCH_ALL), `supports_streaming`, `ConversationEntityFeature` (Enum: nur `CONTROL`, `AUDIO_INPUT`, `AUDIO_OUTPUT` – **kein** Attachment-Flag; Attachments laufen über `ConversationInput`/`ChatLog`), ChatLog-API (`async_provide_llm_data`, `async_add_delta_content_stream` inkl. `thinking_content`, `async_add_assistant_content`, `async_get_result_from_chat_log`) |
+| https://contributors.home-assistant.io/core/entities/ai-task/ | `AITaskEntity`: `AITaskEntityFeature` (`GENERATE_DATA` → `_async_generate_data`, `GENERATE_IMAGE`, `EVALUATE`); Struktur via Selektoren → JSON Schema |
+| https://contributors.home-assistant.io/core/entities/tts/ | `TextToSpeechEntity`: `supported_languages`, `async_get_supported_voices(language)`, `async_get_tts_audio(message, language, options)` → `(format, bytes)` |
+| https://contributors.home-assistant.io/core/entities/stt/ | `SpeechToTextEntity`: sechs abstrakte `supported_*`-Properties (languages, formats, codecs, bit_rates, sample_rates, channels), `async_process_audio_stream(metadata, stream)` → `SpeechResult`, optional `async_process_audio_stream_with_progress` |
+| https://contributors.home-assistant.io/core/quality-scale/ und .../rules/ | 54 Regeln: 20 Bronze, 10 Silver, 21 Gold, 3 Platinum; `quality_scale.yaml` mit `done`/`todo`/`exempt` + Begründung; Tiers sind **kumulativ** (ein Tier erfordert alle Regeln des Tiers und der darunterliegenden) |
+| https://contributors.home-assistant.io/core/quality-scale/strict-typing/ | Platinum-Regel: strict typing, typisierter Config Entry überall, Library muss `py.typed` (PEP 561) shippen; „no exceptions“. Core nutzt mypy; dieses Projekt realisiert strict typing mit **Pyright strict** (Tooling analog zum Referenz-Repo `vi_climate_devices`, siehe `pyproject.toml`) |
+
+### 2.2 Mistral-API-Dokumentation (gelesen)
+
+| Quelle | Entnommene Erkenntnisse |
+|---|---|
+| https://docs.mistral.ai/api/endpoint/chat | `POST /v1/chat/completions`: model, messages, tools, `stream` (SSE, `[DONE]`-Terminator), `temperature`, `max_tokens`, `response_format` (JSON Schema), `reasoning_effort` |
+| https://docs.mistral.ai/api/endpoint/audio/transcriptions | `POST /v1/audio/transcriptions` (multipart): model, file, `language`, `diarize` (**erfordert `timestamp_granularities=segment`**), `timestamp_granularities` (segment/word); Streaming-Variante via SSE existiert |
+| https://docs.mistral.ai/api/endpoint/audio/speech | `POST /v1/audio/speech`: model, `input`, **`voice_id` XOR `ref_audio` (Pflicht, mutual exclusive)**, `response_format` (mp3/wav/pcm/flac/opus), `instruction`, `language`; Response: JSON mit `audio_data` (base64) |
+| https://docs.mistral.ai/api/endpoint/agents | `POST /v1/agents/completions` (agent_id, messages, stream); Conversations-API mit serverseitiger History existiert, ist aber für HA ungeeignet (HA führt den ChatLog client-seitig) |
+| https://docs.mistral.ai/api/endpoint/audio (Voices) | `GET /v1/audio/voices` (cursor-paginiert) – Response-Detailstruktur noch zu inspizieren (offener Punkt 8.3) |
+| https://docs.mistral.ai/inference/conversations/reasoning | `reasoning_effort`-Parameter; modellabhängige Wertelisten; Thinking-Chunks in Responses |
+| https://docs.mistral.ai/models/overview sowie Modellkarten | Modellliste, Features je Modell. Die Doku-Seiten selbst sind **nicht** maschinenlesbar („Feature availability and parameter limits depend on the model“) – die maschinenlesbare Capability-Quelle ist stattdessen `GET /v1/models` (siehe 2.3), genau das nutzt das Konzept |
+
+### 2.3 Verifizierte Primärdaten (eigene API-Abfrage, in beiden Reviews programmatisch gegengeprüft)
+
+`GET https://api.mistral.ai/v1/models` wurde mit einem echten API-Key abgefragt. Die vollständige Antwort (71 Modelle) liegt als **`mistral_models.json`** in diesem Ordner (enthält keinen Key). Verifiziert und in v1.1 **korrigiert**:
+
+- Alle 71 Einträge haben ein `capabilities`-Objekt mit **allen 15 Sub-Keys** und einen einheitlichen Top-Level-Key-Satz (19 Felder, siehe Anhang A).
+- **Konsistenz (korrigierte Fassung):** `audio_speech: true` ⟺ `audio_speech_capabilities` gefüllt. Für Transkription gilt die Kopplung **nicht** als Biconditional: Die 6 Realtime-Modelle (`voxtral-*-realtime-*`) haben `audio_transcription_capabilities` gefüllt, aber `audio_transcription: false` (nur `audio_transcription_realtime: true`). **Filterregel: strikt über die Boolean-Flags filtern, Capabilities-Objekte nur für Optionen nutzen.**
+- `reasoning: true` ⟺ `reasoning_efforts` gesetzt; alle Chat-Modelle haben `default_model_temperature` (Werte in den Daten: **0.0, 0.2, 0.3, 1.0**, `null` nur bei Embed-/Moderations-Modellen).
+- **Modellverteilung (korrigiert, nicht disjunkt gezählt):** 41 Modelle mit `completion_chat: true` (inkl. 2 Audio-Chat-Hybride `voxtral-small-*`), 5 TTS, 8 Offline-STT, 6 Realtime-STT, 4 Embed, 1 Moderation, 6 OCR. Aliase erscheinen als eigene Einträge (22 Alias-Gruppen über 62 Modelle – Dedup nötig). 7 Modelle mit `deprecation` + `deprecation_replacement_model`.
+- **Einzige Feinheit:** 4 von 5 TTS-Modellen haben `languages: []` (leer = „nicht spezifiziert“, nicht „keine Sprachen“); `instruction` ist aktuell bei allen TTS-Modellen `false`.
+- **Alias-Gruppen:** `aliases` enthält exakt die Geschwister-IDs derselben `billing_model_name`-Gruppe; es gibt **kein Feld, das den kanonischen Repräsentanten markiert** – die Dedup-Konvention muss daher definiert werden (siehe 5.2).
+
+---
+
+## 3. Verbindliche Produktentscheidungen (vom Auftraggeber)
+
+1. **Eigene Implementierung**, keine Beziehung zu SnarfNL/HA_MistralAI.
+2. **Subentry-Struktur** statt alles unter einem Haupteintrag (Kernanforderung).
+3. **Kein Runtime-Lernmechanismus** für Modell-Capabilities (von Auftraggeber aus UX-Gründen verworfen).
+4. **Keine statische, gepflegte Capability-Matrix** pro Modell (Wartungsaufwand verworfen) – stattdessen API-gesteuert (siehe 5.2).
+5. **Eigener schlanker API-Client** statt offiziellem SDK (Begründung siehe 5.3); eine separate PyPI-Library wird **zunächst nicht** angelegt (Client bleibt vorerst im Integration-Paket, auslagerbar konzipiert).
+6. **Quality Scale so vollständig wie möglich** anstreben; Strict Typing (Platinum) **von Anfang an** mitdenken.
+
+---
+
+## 4. Ist-Analyse der bestehenden Community-Integration (nur Negativbeispiel)
+
+`SnarfNL/HA_MistralAI` (Domain `mistral_conversation`, Stand der Analyse: Version 2026.12.01):
+
+- Ein Config Entry (API-Key + Region in `data`), **alle** Einstellungen (Modell, Prompt, Temperatur, Web-Search, TTS-Modell/Voice/Gain, STT-Modell) in **einem großen Options-Flow**.
+- `PLATFORMS = ["ai_task", "button", "conversation", "stt", "tts"]` – alles hängt an einem Eintrag; pro Entry genau ein Agent/eine Stimme/ein STT.
+- **Keine Subentries** → mehrere Agenten mit unterschiedlichen Konfigurationen erfordern mehrere Einträge (und damit mehrere API-Keys).
+
+Daraus abgeleitete Anforderung: Config Entry = Konto/Credentials; wiederholbare, unabhängig konfigurierbare Teile = Subentries.
+
+---
+
+## 5. Konzept
+
+### 5.1 Architektur: 1 Config Entry + 4 Subentry-Typen
+
+```
+Config Entry "Mistral AI" (Konto)
+├── data: api_key, api_region          # Reauth-Flow am Haupteintrag
+├── runtime_data: MistralClient       # geteilter Client (typisierter ConfigEntry-Alias)
+└── Subentries (unabhängig anlegbar/änderbar/löschbar, eigene Flows):
+    ├── Typ "conversation"  → n ConversationEntities
+    ├── Typ "ai_task"       → n AITaskEntities
+    ├── Typ "tts"           → n TextToSpeechEntities
+    └── Typ "stt"           → n SpeechToTextEntities
+```
+
+- Registrierung über `async_get_supported_subentry_types` im Config Flow; je Typ ein `ConfigSubentryFlow` mit `async_step_user` (Anlegen) und `async_step_reconfigure` (Ändern, via `async_update_reload_and_abort`).
+- Entities werden in den Platform-`async_setup_entry` über `entry.get_subentries_of_type(<typ>)` erzeugt und mit `config_subentry_id=subentry.subentry_id` angehängt.
+- **`unique_id`-Regel (korrigiert):** Die Entity-`unique_id` wird aus der **`subentry_id`** abgeleitet (stabil über Reconfigures hinweg), **nicht** von der Modell-ID – ein Modellwechsel darf die Entity samt Historie/Zustand nicht verlieren. Die Modell-ID wird nur als Daten in der Subentry gespeichert. Subentries selbst benötigen keine eigene `unique_id`.
+- `strings.json` erhält einen `config_subentries`-Abschnitt je Typ (`entry_type`, `initiate_flow`, `step`).
+- **Vorteil:** API-Key nur einmal pflegen; beliebig viele Agenten/Stimmen; UI-Gruppierung; Löschen einer Subentry räumt ihre Entities automatisch ab.
+- Ein Eintrag unterstützt bewusst **einen** Mistral-Account; wer zwei Konten will, legt zwei Einträge an (unterschiedliche `data`, kein Konflikt mit `unique-config-entry`).
+
+### 5.2 Modellabhängige Optionen: UI gesteuert aus `GET /v1/models`
+
+Kernidee: Die Mistral-API liefert pro Modell maschinenlesbare Capabilities (verifiziert, siehe 2.3/Anhang A). Die Integration **pflegt keine eigene Matrix** und **lernt nichts zur Laufzeit** – sie liest die Wahrheit bei der Quelle:
+
+- Client lädt `/v1/models` beim Setup, cached die Liste **mit Timestamp in `runtime_data`** (TTL, z. B. 24 h; Refresh bei Entry-Reload und bei abgelaufener TTL – **nicht** bei jedem Flow-Start, um Latenz und Rate-Limit-Risiko zu vermeiden).
+- **Subentry-Flows filtern und bauen Formulare live aus den Daten** – Filterung **strikt über die Boolean-Flags** (`capabilities.completion_chat`, `audio_speech`, `audio_transcription`), Capabilities-Objekte nur für Optionen:
+  - *Conversation/AI Task:* nur `completion_chat: true`; `reasoning_effort`-Select exakt aus `reasoning_efforts` (ausgeblendet bei `null`); Temperatur-Slider mit `default_model_temperature` als Suggested Value (Wertebereich 0.0–1.0+, Default auch 0.0 möglich); `function_calling` → LLM-API-Tools (`CONTROL`); `vision: true` → Attachments (Mechanismus siehe 5.4).
+  - *TTS:* nur `audio_speech: true` **und offline-fähig** (`modes` enthält `"offline"`); **Stimm-Auswahl ist Pflichtbestandteil** (siehe unten); Sprachen aus `audio_speech_capabilities.languages`, Format aus `response_formats`, Instruction-Feld nur wenn `instruction: true`. **Realtime-TTS ist out of scope** – der Modus-Selector wird nicht angeboten (kein toter UI-Code).
+  - *STT:* nur `audio_transcription: true` (Offline-Modelle; Realtime-Modelle sind out of scope); Sprachen, Diarization-Schalter nur wenn `diarization: true`; **Diarize-Validierung:** `diarize=true` nur mit `timestamp_granularities=segment` wählbar (Flow-Validierung + Korrektur in der Client-Schicht).
+- **TTS-Stimmauswahl (Pflicht, aus Review):** Die Mistral-API verlangt pro Speech-Request zwingend `voice_id` **oder** `ref_audio`. Der TTS-Subentry-Flow enthält daher einen **Voice-Select**, gespeist aus `GET /v1/audio/voices` (Client-Methode in Phase 1, siehe 5.3); die Entity implementiert `async_get_supported_voices()` aus demselben Endpunkt. `ref_audio` (Voice-Cloning) ist eine spätere Option.
+- **Alias-Dedup (Konvention statt Datenfeld):** Da die API keinen kanonischen Repräsentanten markiert, gilt eine deterministische Konvention: Gruppe = `billing_model_name`; angezeigter Repräsentant = datierte ID vor `-latest`-Alias, deprecated Members vermeiden, Tie-Break lexicographisch. Die **gespeicherte Modell-ID ist die vom Nutzer gewählte** (alle Aliase einer Gruppe verhalten sich identisch – gleiche Billing-Gruppe).
+- **Sprachcode-Mapping:** Mistral liefert ISO-639-1 (`en`, `de`), HA erwartet eigene Sprachcodes – eine Mapping-Tabelle mit Fallback wird gepflegt; Conversation-Agents nutzen `supported_languages = MATCH_ALL`.
+- **Fallback-Regel:** `null` oder leere Liste = Feld nicht anwendbar → im Flow ausblenden und Parameter **nicht mitschicken**. Niemals leere Auswahl anzeigen oder raten.
+- **Offline-/Fehlerverhalten der Flows (definiert, aus Review):**
+  - *Setup:* Schlägt `GET /v1/models` fehl → `ConfigEntryNotReady` (HA repeated automatisch).
+  - *Flow:* Beim Anlegen des allerersten Eintrags existiert noch kein `runtime_data` – der Flow ruft die API dann direkt. Schlägt der Call fehl → Fehlerschritt mit **Retry-Option**; optional Freitext-Feld für die Modell-ID als Fallback.
+  - *Cache-Nutzung:* Flows lesen aus dem Last-known-Cache (mit Ablaufmarkierung); zwischen Formularanzeige und Submit serverseitig validieren (Modell noch in der Liste? Capabilities noch gültig?).
+- **Modell-Verschwinden:** Ein Modell kann ohne `deprecation`-Feld aus `/v1/models` verschwinden. Beim Setup/Reload: konfigurierte Modell-ID nicht mehr in der Liste → **Repairs-Issue** + sprechbarer Laufzeitfehler.
+- **Deprecation:** Gesetztes `deprecation`-Datum → Repairs-Issue mit Hinweis auf `deprecation_replacement_model`.
+
+**Bewusst verworfene Alternativen:**
+- *Statische Capability-Matrix im Code:* Wartungsaufwand pro Modell, Doku-Drift. (Entscheidung 4)
+- *Runtime-Lernmechanismus* (Parameter bei 400 streichen und cachen): schlechte UX, erster Request schlägt fehl. (Entscheidung 3)
+
+### 5.3 API-Client
+
+- Eigene Klasse `MistralClient` in `api.py` **innerhalb** der Integration (zunächst keine separate PyPI-Library – Entscheidung 5).
+- **aiohttp über `async_get_clientsession(hass)`** (HA-idiomatisch; erfüllt faktisch Platinum `inject-websession`/`async-dependency`).
+- **Plain-Dict-Parsing** statt typisierter SDK-Modelle: neue Capability-Felder der API wirken sofort, ohne auf ein SDK-Release zu warten. Das ist für das Konzept aus 5.2 der entscheidende Punkt.
+- Endpunkte: `GET /v1/models` (Cache), `POST /v1/chat/completions` (inkl. SSE-Streaming), `POST /v1/audio/transcriptions` (multipart via `aiohttp.FormData`), `POST /v1/audio/speech`, **`GET /v1/audio/voices`** (cursor-paginiert; für die TTS-Stimmauswahl, Phase 1), optional später `POST /v1/agents/completions`.
+- **SSE-Streaming:** Es gibt keinen HA-Helper dafür – der `text/event-stream` wird manuell geparst (`data:`-Prefix, `[DONE]`-Terminator), wie es bestehende LLM-Integrationen machen. Der Stream wird als **async Context-Manager** gekapselt, damit bei Abbruch (Assist-„Stop“) die Verbindung zuverlässig geschlossen wird.
+- Sauber gekapselt mit eigenen Tests, so dass eine spätere Auslagerung in ein PyPI-Package möglich ist – **dann ist `py.typed` (PEP 561) Pflicht** (Platinum `strict-typing`).
+- **Gegen das offizielle SDK `mistralai` gesprochen** (geprüft): httpx-basiert (Core-Reviews preferieren aiohttp-Session), typisierte Modelle können bei API-Drift hinterherhinken. Bei Bedarf revisitierbar.
+
+### 5.4 Entity-Mapping
+
+| Subentry-Typ | Entity-Klasse | Zentrale Methoden | Mistral-Endpunkt |
+|---|---|---|---|
+| `conversation` | `ConversationEntity` | `_async_handle_message(user_input, chat_log)`; `supported_languages = MATCH_ALL`; optional `supports_streaming` + `CONTROL`; Thinking-Chunks → `thinking_content` via `async_add_delta_content_stream`; **Tool-Call-Loop** für `CONTROL` (Tool-Ergebnisse zurück an Mistral, bis finale Antwort); Attachments über `ConversationInput`/`ChatLog` (kein Feature-Flag) | `POST /v1/chat/completions` (SSE) |
+| `ai_task` | `AITaskEntity` | `GENERATE_DATA` → `_async_generate_data(task, chat_log)`; Struktur (Selektoren) → JSON Schema via `response_format` | `POST /v1/chat/completions` |
+| `tts` | `TextToSpeechEntity` | `async_get_supported_voices(language)` (aus `/v1/audio/voices`), `async_get_tts_audio` → `("mp3", bytes)`; Voice aus Subentry-Konfiguration | `POST /v1/audio/speech` |
+| `stt` | `SpeechToTextEntity` | sechs `supported_*`-Properties – **konkret deklariert:** WAV/PCM, 16 kHz, mono (Assist-Pipeline-Format), ggf. mit Konvertierungsschicht; prüft, welche Formate Mistral offline akzeptiert; `async_process_audio_stream(metadata, stream)` → `SpeechResult` | `POST /v1/audio/transcriptions` |
+
+HA führt den Chat-Verlauf client-seitig im `ChatLog` – daher `chat/completions`, **nicht** die Conversations-API mit serverseitiger History.
+
+### 5.5 Fehlerbehandlung und Betriebsregeln (neu in v1.1, aus beiden Reviews)
+
+**Status-Code-Mapping:**
+
+| Situation | Setup | Laufzeit (Assist/Aktion) |
+|---|---|---|
+| 401/403 (Auth) | `ConfigEntryAuthFailed` → Reauth-Flow | `HomeAssistantError` mit Reauth-Hinweis; Reauth anstoßen |
+| 429 (Rate Limit) | `ConfigEntryNotReady` (mit `Retry-After`) | `HomeAssistantError`; `Retry-After` beachten, Backoff |
+| 5xx / Timeout | `ConfigEntryNotReady` | `HomeAssistantError`; begrenzte Retries mit Backoff |
+| Stream-Abbruch (User-Interrupt, Assist-„Stop“) | – | Context-Manager schließt die SSE-Verbindung; Abbruch sauber propagieren, kein Fehler-Log |
+
+**Weitere Betriebsregeln:**
+- **Logging-Policy:** API-Key **niemals** loggen; keine Prompts, Antworten oder Audio-Inhalte loggen – nur anonymisierte Fehlercodes/Status.
+- **Diagnostics (Phase 5):** Positivliste statt Blacklist; Redaction von Key, Prompts, Audio, Abrechnungsdaten.
+- **Kostenkontrolle:** optionales `max_tokens`-Limit pro Subentry (Conversation/AI Task); Dokumentations-Hinweis, dass Text/Audio an eine Cloud-API gehen (Datenschutz).
+- Fehler in der Conversation werden als **sprechbare `HomeAssistantError`** an die Assist-Pipeline geliefert.
+
+### 5.6 Geplante Dateistruktur
+
+```
+custom_components/<domain>/                    # Domain-Name offen, siehe 8.1
+├── manifest.json                              # config_flow, iot_class: cloud_polling (quality_scale-Feld: siehe Abschnitt 6)
+├── quality_scale.yaml                         # interne Checkliste: done/todo/exempt mit Begründungen
+├── __init__.py                                # Setup/Unload, runtime_data, Platform-Forwarding, Modell-Verschwinden-Check
+├── api.py                                     # MistralClient (aiohttp, plain Dicts, Models-Cache, Voices)
+├── config_flow.py                             # ConfigFlow (Key+Region, Reauth) + Subentry-Registrierung
+├── subentry_flows.py (oder in config_flow.py) # 4 ConfigSubentryFlows, capability-gesteuert
+├── const.py
+├── entity.py                                  # Basis-Entity (has_entity_name, unique_id aus subentry_id)
+├── conversation.py
+├── ai_task.py
+├── tts.py
+├── stt.py
+├── diagnostics.py                             # Phase 5, mit Redaction-Positivliste
+├── repairs.py                                 # Deprecation- + Modell-Verschwunden-Warnungen
+├── strings.json                               # config + config_subentries + entity/exception-Strings
+├── icons.json                                 # Icon-Translations (Mechanismus von Anfang an)
+├── brand/                                     # eigene Icons/Logo (Bronze brands)
+└── translations/                              # de + en zunächst
+tests/                                         # pytest, hohe Abdeckung auf Flow + Client; mistral_models.json als Fixture
+```
+
+---
+
+## 6. Quality-Scale-Strategie (in v1.1 vollständig überarbeitet)
+
+**Rahmen (korrigiert):** Die Quality Scale ist für dieses Projekt eine **interne Selbstverpflichtung und Checkliste**. Hassfest validiert `quality_scale.yaml` und das Manifest-Tier nur für **Core-Integrationen**; bei Custom Integrations wird das Tier nicht gescort oder angezeigt. Die Tiers sind **kumulativ** – ein Tier erfordert alle Regeln des Tiers und aller darunterliegenden; „Gold auswahlweise“ ist daher keine gültige Claim-Form. Zugeordnet wird pro Regel in `quality_scale.yaml` (`done`/`todo`/`exempt` + Begründung), nicht pauschal pro Tier.
+
+**Korrigierte Tier-Zuordnung relevanter Regeln** (gegen die Rules-Liste verifiziert): `action-setup`, `appropriate-polling`, `docs-actions`, `docs-conditions`, `docs-high-level-description`, `docs-installation-instructions`, `docs-removal-instructions`, `docs-triggers` sind **Bronze** (nicht Gold); `docs-configuration-parameters`, `docs-installation-parameters` sind **Silver**; die übrigen `docs-*` (data-update, examples, known-limitations, supported-devices, supported-functions, troubleshooting, use-cases) sind **Gold**.
+
+**Status pro Regel (interne Checkliste):**
+
+- **Bronze (20):** 15 × `done` (u. a. `config-flow`, `test-before-configure`, `unique-config-entry`, `runtime-data`, `entity-unique-id`, `has-entity-name`, `common-modules`, `config-flow-test-coverage`, `brands` via `brand/`-Assets, `test-before-setup`, `entity-event-setup`; `dependency-transparency` ist mit **null externen Dependencies** trivial erfüllt; `docs-high-level-description`, `docs-installation-instructions`, `docs-removal-instructions` als `done` über das README – Custom-Äquivalent der home-assistant.io-Doku). 5 × `exempt` mit Begründung: `action-setup`, `docs-actions`, `docs-conditions`, `docs-triggers` (keine eigenen Actions/Trigger – Nutzung über die Plattform-Actions `conversation.process`, `ai_task.generate_data`, `tts.speak`) und `appropriate-polling` (kein Polling, On-Demand-Requests).
+- **Silver (10):** 9 × `done`/`todo` laut Roadmap (`action-exceptions`, `config-entry-unloading`, `entity-unavailable`, `integration-owner` (codeowners = Michael), `log-when-unavailable`, `parallel-updates`, `reauthentication-flow`, `docs-configuration-parameters` + `docs-installation-parameters` via README); `test-coverage` >95 % zunächst `todo` (Start mit hoher Abdeckung auf Flow + Client).
+- **Gold (21):** `reconfiguration-flow` und `repair-issues` von Anfang an `done` (bringt das Subentry-Konzept mit); `entity-translations`/`exception-translations`/`icon-translations`: Mechanismus (`strings.json`/`icons.json`) von Anfang an, weitere Sprachen `todo`; übrige Gold-Regeln `todo` oder `exempt`: `discovery`, `discovery-update-info` (Cloud-API, technisch nicht möglich), `dynamic-devices`, `stale-devices` (keine physischen Geräte, Subentries übernehmen das), `entity-device-class` (diese Entity-Typen haben keine Device Classes), `entity-disabled-by-default` (Kernfunktionalität), übrige `docs-*` (Gold-Doku-Paket zurückgestellt, README deckt den Bedarf initial).
+- **Platinum (3):** `strict-typing` **von Anfang an** (`done` angestrebt: **Pyright strict** in `pyproject.toml` für `custom_components/mistral_ai` und `scripts`, Tests in Standard-Modus, CI + Pre-Commit, typisierter `type MistralConfigEntry = ConfigEntry[MistralClient]` überall; Caveat: vereinzelte begründete `# pyright: ignore[...]` an untypisierten HA-Helper-Ecken, plus die dokumentierte `reportIncompatibleVariableOverride`-Ausnahme für HA-Cached-Properties); `async-dependency` und `inject-websession` durch das aiohttp-Design faktisch erfüllt. Bei späterer Auslagerung des Clients in ein PyPI-Package wird `py.typed` (PEP 561) Pflicht.
+
+**Manifest:** Das `quality_scale`-Feld wird nicht als sichtbarer Status geclaimt (bei Custom Integrations ohne Wirkung); `quality_scale.yaml` führt die Checkliste. Eine „Tier-Hochstufung“ ist damit kein Release-Meilenstein, sondern Spiegel des internen Stands.
+
+---
+
+## 7. Roadmap (Phasen, in v1.1 aktualisiert)
+
+1. **Phase 0 – Scaffold & CI:** Ordnerstruktur, `manifest.json`, `quality_scale.yaml` (interne Checkliste), Pyright-strict-Setup, pytest-Grundgerüst, `brand/`-Assets. **Erste Entscheidung: Ziel-HA-Version = aktuelle stabile Core-Version** (Subentries seit 2025.1; Reconfigure-Schritt setzt neuere Version voraus). **Erledigt in v1.1-Tooling:** `pyproject.toml` (Ruff + Pyright strict), `pytest.ini`, `.pre-commit-config.yaml`, `scripts/quality_check.py` (Coverage-Gate >95 %/Modul, 100 % `config_flow.py`), `.github/workflows/validate.yml` (hassfest + HACS), `hacs.json`, `renovate.json`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md` – analog zum Referenz-Repo `vi_climate_devices`.
+2. **Phase 1 – Client:** `MistralClient` (Models-Cache mit TTL, Chat inkl. SSE als Context-Manager, Transkription via `aiohttp.FormData`, Speech, **Voices-Endpunkt**) + **Fehlerbehandlung nach 5.5** (Status-Mapping, Timeouts, Backoff) + Tests gegen gemockte Responses (Realdaten aus `mistral_models.json` als Fixture).
+3. **Phase 2 – Config Flow Haupteintrag:** API-Key + Region, Verbindungstest (`test-before-configure`), Reauth, `unique-config-entry`, Offline-Verhalten nach 5.2.
+4. **Phase 3 – Subentry-Flows:** vier capability-gesteuerte Flows (User + Reconfigure) inkl. **TTS-Stimm-Auswahl**, Alias-Dedup-Konvention, Diarize-Validierung, Sprachcode-Mapping; `strings.json`/`icons.json`; **Subentry-Schema-Versionierung/Migration** als Aufgabe.
+5. **Phase 4 – Entities:** erst Conversation (inkl. Tool-Call-Loop), dann AI Task, TTS (mit Stimmen), STT (mit konkreter `supported_*`-Deklaration); Unique IDs aus `subentry_id`, `has_entity_name`, Unload/Reload, Modell-Verschwunden-Check.
+6. **Phase 5 – Komfort:** Repairs (Deprecation + verschwundene Modelle), README (Installation/Konfiguration/Troubleshooting/Beispiele/Datenschutz-Hinweis), Diagnostics mit Redaction-Positivliste, Logging-Policy durchsetzen.
+7. **Phase 6 – Feinschliff:** >95 % Testabdeckung, ggf. HACS-Release.
+
+---
+
+## 8. Offene Punkte / zu verifizieren
+
+1. **Domain-Name:** **entschieden: `mistral_ai`** (Unterscheidung zu SnarfNL/Domain `mistral_conversation`; Scope-Differenzierung über 4 Plattformen und Subentry-Architektur). **Repo-Name:** **entschieden: `ha-mistral-integration`** (Community-Bezug über „ha-“, ausreichender Abstand zu `HA_MistralAI`; „hass“-Prefix und „assist“ im Namen wurden wegen Marken-/Zugehörigkeitsrisiko verworfen). README enthält den ausdrücklichen Disclaimer: „Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.“
+2. **Temperature bei Mistral 5 Flash/Nano (Verifikationsfrage):** Die API meldet für beide `default_model_temperature: 1.0`. Ob der Parameter `temperature` in Requests an diese Modelle tatsächlich akzeptiert wird, ist damit **nicht** entschieden – zu verifizieren per Probe-Request (`POST /v1/chat/completions` mit `temperature` gegen `mistral-5-flash`). Ergebnis bestimmt, ob das Temperatur-Feld für diese Modelle angezeigt wird.
+3. **`GET /v1/audio/voices`:** Response-Detailstruktur noch inspizieren (cursor-paginiert laut Doku); daraus das Mapping zur TTS-`voice_id` ableiten – auch die Bedeutung von `speaker_id_vocab_size` (3156/3163) gegenüber `voice_id` ist zu klären.
+4. **Realtime-Modelle** (STT `voxtral-*-realtime-*`, TTS `modes: ["realtime"]`): bewusst **out of scope** für den Anfang.
+5. **TTS `instruction`:** aktuell bei allen Modellen `false` – Feld bleibt ausgeblendet und erscheint bei künftigen Modellen automatisch (Konsequenz aus 5.2).
+6. **Ziel-HA-Version:** in Phase 0 auf „aktuelle stabile Core-Version“ festlegen (siehe Roadmap); exakte Mindestversion für den Subentry-Reconfigure-Schritt dabei verifizieren.
+7. **Rate Limits/Kosten** der API im Betrieb beachten (besonders Streaming und STT/TTS pro Assist-Pipeline-Lauf); `max_tokens`-Limit als Kostenhebel ist in 5.5 vorgesehen.
+
+---
+
+## 9. Review-Fragen (Status: von beiden Reviews beantwortet)
+
+Die ursprünglichen Review-Fragen (Subentry-Modellierung, capability-gesteuerte Flows, Entity-Mapping, Quality Scale, API-Client, Vollständigkeit, Quellen) wurden von **beiden** Review-Agenten (GLM 5.3 und Mistral Large 4) unabhängig beantwortet. Konsens: Architektur und Entity-Mapping sind dokukonform; die bemängelten Lücken (Fehlerbehandlung, TTS-Stimme, Offline-Verhalten, Datenkorrekturen, Quality-Scale-Formulierung) sind in v1.1 eingearbeitet – Zuordnung der einzelnen Änderungen zu den Findings siehe Changelog (Abschnitt 10). Bei einem weiteren Review gelten die Fragen als Prüfraster weiter.
+
+---
+
+## 10. Changelog v1.1 (Review-Einarbeitung)
+
+Referenzen: **G** = Review GLM 5.3 (Finding-Nummer), **L** = Review Mistral Large 4 (Finding-Nummer).
+
+| Änderung in v1.1 | Adressiert |
+|---|---|
+| Neuer Abschnitt 5.5 „Fehlerbehandlung und Betriebsregeln“ (Status-Mapping, SSE-Abbruch, Logging-Policy, Diagnostics-Redaction, Kostenkontrolle) | G-F2, G-F16, L-F3, L-F6, L-F13 |
+| TTS-Stimmauswahl als Pflichtbestandteil (Flow + Entity + Voices-Endpunkt in Phase 1/3) | G-F1, L-F14 |
+| Offline-/Cache-Verhalten der Flows definiert (TTL, Erst-Flow ohne runtime_data, Retry, serverseitige Validierung) | G-F6, L-F4 |
+| `unique_id` aus `subentry_id` statt Modell-ID; Subentries ohne eigene unique_id | G-F5, L-F6 |
+| Alias-Dedup als definierte Konvention (kein „kanonisches“ Datenfeld); gespeicherte ID = Nutzerwahl | G-F4, L-F6 |
+| Datenkorrekturen in 2.3/Anhang A: Transkriptions-Kopplung (Realtime-Modelle), 41 Chat-Modelle, Temperaturwerte 0.0/0.2/0.3/1.0, Modellverteilung, Filter strikt über Boolean-Flags | G-F3, G-F8, G-F10, L-F5, L-F7 |
+| Quality-Scale-Sektion überarbeitet: korrekte Tier-Zuordnung (docs-*/action-setup/appropriate-polling = Bronze), kumulative Tier-Logik, Custom-Integrations-Rahmen (interne Checkliste statt sichtbares Tier) | G-F9, L-F1, L-F2, L-F10 |
+| Diarize↔`segment`-Validierung (Flow + Client) | G-F7 (von L in Doku verifiziert) |
+| Sprachcode-Mapping ISO-639-1 ↔ HA-Codes | L-F8 |
+| Attachments-Mechanismus präzisiert (kein Feature-Flag, über `ConversationInput`/ChatLog); Tool-Call-Loop explizit | L-F12, G-(c)3 |
+| STT-`supported_*` konkret deklariert (WAV/PCM/16 kHz/mono, ggf. Konvertierung) | G-F12, L-(c)3 |
+| TTS-Realtime out of scope deklariert (kein toter Modus-Selector) | G-F13, L-F9 |
+| Modell-Verschwinden ohne `deprecation`-Feld → Repairs-Check beim Reload | G-F15 |
+| Ziel-HA-Version als erste Phase-0-Entscheidung; Subentry-Schema-Versionierung/Migration als Aufgabe | G-F14, L-F13 |
+| Offener Punkt 8.2 umformuliert (Verifikationsfrage statt Verweis auf nicht existierende Annahme) | G-F11 |
+| SSE manuelles Parsen + `aiohttp.FormData` als Implementierungsnotizen in 5.3 | L-F11 |
+| **v1.2:** Verbindliches Projekt-Tooling angelegt (Domain `mistral_ai` entschieden): `pyproject.toml` (Ruff + Pyright strict, Python 3.14+, null Runtime-Dependencies), `pytest.ini`, `.pre-commit-config.yaml`, `scripts/quality_check.py` (Coverage-Gate), `.github/workflows/validate.yml`, `hacs.json`, `renovate.json`, `.gitignore`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md` – analog zum Referenz-Repo `ignazhabibi/vi_climate_devices`; Strict-Typing von mypy auf Pyright umgestellt | Auftraggeber-Entscheidung (gleiches Tooling wie Referenz-Repo) |
+
+---
+
+## Anhang A: Verifiziertes Response-Schema von `GET /v1/models` (korrigiert in v1.1)
+
+Aus der echten Antwort (71 Modelle, `mistral_models.json`). Alle Einträge haben diese 19 Top-Level-Felder:
+
+| Feld | Typ / Beispiel | Nutzung im Konzept |
+|---|---|---|
+| `id` | `"mistral-5-flash"` | Modellauswahl; gespeicherte ID = Nutzerwahl |
+| `capabilities` | Objekt mit **15 Booleans**: `completion_chat`, `function_calling`, `reasoning`, `completion_fim`, `fine_tuning`, `vision`, `ocr`, `classification`, `moderation`, `embedding`, `audio`, `audio_transcription`, `audio_transcription_realtime`, `audio_speech`, `unified_resources` | **Filter strikt über diese Flags**; Capabilities-Objekte nur für Optionen |
+| `reasoning_efforts` | `["low","high","max"]` oder `null` | Reasoning-Select (ausgeblendet bei `null`) |
+| `default_model_temperature` | `0.0` / `0.2` / `0.3` / `1.0` / `null` (null nur bei Embed/Moderation) | Temperatur-Slider + Suggested Value |
+| `audio_speech_capabilities` | `{modes, instruction, conversation_history, expressiveness, phoneme_hints, languages, response_formats, speaker_id_vocab_size}` oder `null` | TTS-Formular (Sprachen, Formate, Instruction); `modes` für Offline-Filter |
+| `audio_transcription_capabilities` | `{modes, diarization, speaker_references, context_bias, turn_detection, timestamp_granularities, languages, multi_language, streaming_delays_ms}` oder `null` – **Achtung:** bei Realtime-Modellen gefüllt, obwohl `audio_transcription: false` | STT-Formular; nie als Filterkriterium |
+| `aliases` | `["mistral-5-0-flash"]` | Dedup über definierte Konvention (Gruppe = `billing_model_name`) |
+| `deprecation`, `deprecation_replacement_model` | Datum / Modell-ID oder `null` | Repairs-Issue; zusätzlich Reload-Check auf verschwundene Modelle |
+| `max_context_length`, `max_images` | `1048576`, `100` | Kontextlimit, Vision |
+| `name`, `description`, `released_at`, `type`, `billing_model_name`, `created`, `object`, `owned_by` | Metadaten | Anzeige, Diagnostik, Dedup-Gruppierung |
+
+**Fallback-Regel:** `null`/leere Liste → Feld ausblenden, Parameter nicht senden. **Filter-Regel:** ausschließlich über die Boolean-Flags in `capabilities`.

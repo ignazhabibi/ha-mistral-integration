@@ -1,0 +1,110 @@
+# AGENTS.md
+
+## Scope and Priorities
+
+Follow runtime instructions first, then this file, then the repository's
+configured tooling. Treat the implementation and configuration as newer than
+examples or assumptions in documentation.
+
+Keep changes small and directly related to the request. Do not refactor or
+clean up unrelated code. State assumptions and tradeoffs when they materially
+affect the solution.
+
+## Project Context
+
+- This is a Home Assistant custom integration for the Mistral AI API
+  (domain `mistral_ai`). It provides conversation agents, AI tasks,
+  text-to-speech, and speech-to-text for Home Assistant and its Assist
+  pipelines.
+- Integration code is in `custom_components/mistral_ai/`; tests are in
+  `tests/`.
+- [PLAN.md](PLAN.md) is the binding concept document. It defines the
+  architecture (one config entry per Mistral account, four subentry types),
+  the capability-driven configuration sourced from `GET /v1/models`, the
+  error-handling taxonomy (section 5.5), and the quality-scale strategy.
+  Follow it; when architecture decisions change, update PLAN.md in the same
+  change.
+- The `MistralClient` lives in `custom_components/mistral_ai/api.py` inside
+  this repository and uses Home Assistant's shared aiohttp session. There are
+  no runtime dependencies. If the client is later extracted into a separate
+  PyPI package, treat that package as an external codebase: never edit its
+  files from this repository; explain the required library change, its
+  rationale, and the expected version bump instead. The extracted package
+  must ship a `py.typed` marker (PEP 561).
+- Config entry = Mistral account (API key + region, reauthentication at the
+  entry). Repeatable, independently configurable parts are config subentries
+  of four types: `conversation`, `ai_task`, `tts`, `stt`. Do not move
+  per-instance settings into the config entry options.
+- Model capabilities come from `GET /v1/models` at runtime, never from a
+  maintained static matrix and never from a runtime learning mechanism.
+  Filter models strictly over the boolean flags in `capabilities`; use the
+  `*_capabilities` objects only for option values. `null` or an empty list
+  means "not applicable": hide the field and do not send the parameter.
+- Entity `unique_id` values derive from the config subentry ID, never from
+  the model ID, so a model change keeps entity history.
+- Error handling follows the taxonomy in PLAN.md section 5.5: 401/403 map to
+  `ConfigEntryAuthFailed` (setup) or a reauth prompt (runtime), 429 respects
+  `Retry-After`, 5xx/timeout map to `ConfigEntryNotReady` (setup) or
+  `HomeAssistantError` (runtime). Never log the API key, prompts, responses,
+  or audio content.
+- The production integration and `scripts` run under Pyright strict, while
+  tests stay in standard type-checking mode; the Home Assistant
+  cached-property override documented in `pyproject.toml` is the only
+  project-wide exception.
+
+## Python and Tests
+
+For Python implementation, test, or review work, read
+[CONTRIBUTING.md](CONTRIBUTING.md) before starting.
+
+## Local Quality Gate
+
+Before proposing a commit or push, run the complete quality gate. For
+development setup and commands, read the [Development](README.md#development)
+section in `README.md`.
+
+## Git, Pull Requests, and Releases
+
+- `main` is protected. Use short-lived branches and pull requests; never
+  commit or merge directly to `main` without an explicitly confirmed emergency
+  bypass.
+- Before creating a new branch, run `git fetch origin` and fast-forward local
+  `main` to `origin/main` so work starts from the latest merged state.
+- When a pull request implements an issue, include `Closes #<issue-number>` in
+  its body so GitHub closes the issue when the pull request merges.
+- Stage only requested files. Before committing, show the files, summary, and
+  proposed Conventional Commit message; no additional confirmation is needed.
+- Wait for the GitHub `quality-check`, `hassfest`, and `hacs` jobs before
+  treating a PR as merge-ready.
+  Use GitHub squash merge only with explicit authorization.
+- For multi-line GitHub issue or PR bodies, use a heredoc or `--body-file` so
+  GitHub receives real newlines, then verify the rendered body.
+- After a merge, fast-forward local `main` and delete the confirmed merged
+  local branch.
+- Releases must keep `pyproject.toml` and `manifest.json` versions aligned.
+  For a release, analyze commits since the previous tag, propose the semantic
+  version bump and changelog, and wait for confirmation. Land the version bump
+  and the confirmed changelog as `release-notes/vX.Y.Z.md` through a PR, then
+  create the tag on the merged `main` commit: stable releases use `vX.Y.Z`,
+  prereleases use `vX.Y.Z-alpha.N`, `-beta.N`, or `-rc.N`.
+- Write release notes as `# Changelog`, followed by only the applicable
+  sections in this order: `### Breaking Changes 🚨`, `### New Features 💫`,
+  `### Other Changes ☀️`, and `### Bug Fixes 🐞`. Omit empty sections instead
+  of adding `None` entries. Each entry is
+  ``- `short-sha` Summary. ([#PR](https://github.com/owner/repo/pull/PR))``.
+
+## Documentation Drift
+
+After changes to architecture, dependencies, setup, tests, CI, GitHub policy,
+or releases, check `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `PLAN.md`,
+`pyproject.toml`, and relevant `.github/workflows/` files. Update affected
+documentation in the same change, or explicitly state that no update was
+needed.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repository's GitHub Issues once the repository
+is published. Write GitHub issues, tickets, and specifications in English,
+even when the surrounding conversation is in another language.
