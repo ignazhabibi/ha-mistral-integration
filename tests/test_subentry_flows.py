@@ -48,7 +48,7 @@ from custom_components.mistral_ai.models import (
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
-VOICES_URL = "https://api.mistral.ai/v1/audio/voices"
+VOICES_URL = "https://api.mistral.ai/v2/audio/voices"
 
 
 @pytest.fixture
@@ -351,6 +351,31 @@ async def test_tts_flow_voice_fallback(
     # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_VOICE] == "my-custom-voice"
+
+
+async def test_tts_flow_empty_voice_rejected(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """An empty free-text voice is rejected instead of saving a broken config."""
+    # Arrange: unparseable voices response forces the free-text voice field
+    aioclient_mock.get(VOICES_URL, json={"unexpected": True})
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_TTS)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-2603"},
+    )
+    assert result["step_id"] == "options"
+
+    # Act: submit an empty voice
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_VOICE: "   ", CONF_RESPONSE_FORMAT: "wav"}
+    )
+
+    # Assert: the form is shown again with a field error, no entry created
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "options"
+    assert result["errors"] == {CONF_VOICE: "voice_required"}
 
 
 async def test_stt_flow_create(hass, aioclient_mock, models_response: dict) -> None:

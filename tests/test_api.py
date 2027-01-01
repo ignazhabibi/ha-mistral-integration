@@ -23,6 +23,7 @@ from custom_components.mistral_ai.api import (
     MistralConnectionError,
     MistralError,
     MistralRateLimitError,
+    _audio_content_type,
 )
 from custom_components.mistral_ai.const import (
     DEFAULT_BASE_URL,
@@ -35,7 +36,7 @@ TEST_API_KEY = "test-key"
 CHAT_URL = f"{DEFAULT_BASE_URL}/v1/chat/completions"
 TRANSCRIBE_URL = f"{DEFAULT_BASE_URL}/v1/audio/transcriptions"
 SPEECH_URL = f"{DEFAULT_BASE_URL}/v1/audio/speech"
-VOICES_URL = f"{DEFAULT_BASE_URL}/v1/audio/voices"
+VOICES_URL = f"{DEFAULT_BASE_URL}/v2/audio/voices"
 
 
 @pytest.fixture
@@ -514,27 +515,149 @@ async def test_speech_missing_audio_data(aioclient_mock, client: MistralClient) 
 
 
 async def test_get_voices(aioclient_mock, client: MistralClient) -> None:
-    """The voices endpoint returns its raw response dict."""
+    """A single voices page is returned as a data mapping."""
     # Arrange
-    aioclient_mock.get(VOICES_URL, json={"data": [{"id": "v1"}], "has_more": False})
+    aioclient_mock.get(VOICES_URL, json={"data": [{"id": "v1", "name": "Voice"}]})
 
     # Act
     result = await client.async_get_voices()
 
     # Assert
-    assert result["data"] == [{"id": "v1"}]
+    assert result["data"] == [{"id": "v1", "name": "Voice"}]
 
 
-async def test_get_voices_with_cursor(aioclient_mock, client: MistralClient) -> None:
-    """A cursor is passed as query parameter for pagination."""
-    # Arrange
-    aioclient_mock.get(f"{VOICES_URL}?cursor=abc", json={"data": []})
+async def test_get_voices_follows_next_page_token(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """Cursor pages are followed and aggregated into one list."""
+    # Arrange: the specific page-2 mock must be registered first; the mock
+    # matcher checks registrations in order and a plain URL matches any query
+    aioclient_mock.get(
+        f"{VOICES_URL}?page_size=100&type=all&page_token=abc",
+        json={"data": [{"id": "v2"}]},
+    )
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "v1"}], "next_page_token": "abc"},
+    )
 
     # Act
-    result = await client.async_get_voices(cursor="abc")
+    result = await client.async_get_voices()
 
     # Assert
-    assert result["data"] == []
+    assert result["data"] == [{"id": "v1"}, {"id": "v2"}]
+
+
+async def test_get_voices_stops_on_repeated_token(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A repeating cursor stops pagination instead of looping forever."""
+    # Arrange
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "v1"}], "next_page_token": "abc"},
+    )
+
+    # Act
+    result = await client.async_get_voices()
+
+    # Assert: the second page repeats the token, so only one page is read
+    assert result["data"] == [{"id": "v1"}]
+    assert len(aioclient_mock.mock_calls) == 2
+
+
+async def test_get_voices_invalid_structure(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A voices response without a data list raises a MistralError."""
+    # Arrange
+    aioclient_mock.get(VOICES_URL, json={"items": []})
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Unexpected"):
+        await client.async_get_voices()
+
+
+def test_audio_content_type() -> None:
+    """Audio uploads get a content type matching the file extension."""
+    assert _audio_content_type("audio.wav") == "audio/wav"
+    assert _audio_content_type("A.WAV") == "audio/wav"
+    assert _audio_content_type("clip.mp3") == "audio/mpeg"
+    assert _audio_content_type("clip.flac") == "audio/flac"
+    assert _audio_content_type("noextension") == "application/octet-stream"
+
+
+async def test_client_error_includes_api_message(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A 4xx response surfaces the API error message for diagnosability."""
+    # Arrange
+    aioclient_mock.post(
+        TRANSCRIBE_URL,
+        status=400,
+        json={"message": "Invalid model: voxtral-small-transcribe-3-1"},
+    )
+
+    # Act and assert
+    with pytest.raises(MistralError, match="Invalid model"):
+        await client.async_transcribe(b"x", "a.wav", "voxtral-small-transcribe-3-1")
+
+
+async def test_client_error_without_json_body(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A 4xx with a non-JSON body raises the plain status message."""
+    # Arrange
+    aioclient_mock.post(TRANSCRIBE_URL, status=400, text="not json")
+
+    # Act and assert
+    with pytest.raises(MistralError) as exc_info:
+        await client.async_transcribe(b"x", "a.wav", "m")
+    assert str(exc_info.value) == "Mistral API request failed (HTTP 400)"
+
+
+async def test_client_error_with_non_dict_body(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A 4xx with a non-dict JSON body raises the plain status message."""
+    # Arrange
+    aioclient_mock.post(TRANSCRIBE_URL, status=400, json=["not", "a", "dict"])
+
+    # Act and assert
+    with pytest.raises(MistralError) as exc_info:
+        await client.async_transcribe(b"x", "a.wav", "m")
+    assert str(exc_info.value) == "Mistral API request failed (HTTP 400)"
+
+
+async def test_client_error_without_message_field(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """A 4xx body without a message field raises the plain status message."""
+    # Arrange
+    aioclient_mock.post(TRANSCRIBE_URL, status=400, json={"error": "bad"})
+
+    # Act and assert
+    with pytest.raises(MistralError) as exc_info:
+        await client.async_transcribe(b"x", "a.wav", "m")
+    assert str(exc_info.value) == "Mistral API request failed (HTTP 400)"
+
+
+async def test_client_error_scrubs_api_key(
+    aioclient_mock, client: MistralClient
+) -> None:
+    """An API error message never leaks the API key."""
+    # Arrange
+    aioclient_mock.post(
+        TRANSCRIBE_URL,
+        status=400,
+        json={"message": f"Bad request for key {TEST_API_KEY}"},
+    )
+
+    # Act and assert
+    with pytest.raises(MistralError) as exc_info:
+        await client.async_transcribe(b"x", "a.wav", "m")
+    assert TEST_API_KEY not in str(exc_info.value)
+    assert "***" in str(exc_info.value)
 
 
 async def test_validate_api_key_ok(
