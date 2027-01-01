@@ -1,7 +1,7 @@
 {
     "name": "Mistral AI",
     "render_readme": true,
-    "homeassistant": "2026.11.0",
+    "homeassistant": "2026.12.0",
     "country": "DE",
     "zip_release": true,
     "filename": "mistral_ai.zip"
