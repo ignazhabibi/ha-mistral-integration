@@ -44,6 +44,11 @@ strict = [
 # severity, so the strict platform files carry targeted
 # `# pyright: ignore[reportIncompatibleVariableOverride]` comments instead.
 reportIncompatibleVariableOverride = "none"
+# HA helper classes (selectors, async_update_reload_and_abort) expose member
+# types via PEP 695 generics over TypedDict configs that pyright cannot fully
+# resolve. Strict mode therefore carries targeted
+# `# pyright: ignore[reportUnknownMemberType]` comments at those call sites
+# in config_flow.py.
 
 [tool.ruff]
 line-length = 88

@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Mistral AI",
+        "description": "Enter your Mistral AI API key. You can create one in the Mistral console.",
+        "data": {
+          "api_key": "API key",
+          "api_region": "API region"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Mistral AI",
+        "description": "The API key was rejected. Enter a new API key.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid API key",
+      "cannot_connect": "Cannot connect to the Mistral API"
+    },
+    "abort": {
+      "already_configured": "This API key is already configured",
+      "reauth_successful": "Reauthentication successful"
+    }
+  },
+  "selector": {
+    "api_region": {
+      "options": {
+        "global": "Global",
+        "eu": "EU (eu.mistral.ai)",
+        "us": "US (us.mistral.ai)"
+      }
+    }
+  }
+}
