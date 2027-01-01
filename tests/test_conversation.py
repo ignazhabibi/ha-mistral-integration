@@ -18,7 +18,7 @@ from homeassistant.components.conversation import (
 from homeassistant.const import CONF_API_KEY, CONF_LLM_HASS_API
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er, llm
+from homeassistant.helpers import entity_registry as er, llm, selector
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
@@ -180,6 +180,7 @@ async def test_handle_message_tool_call_loop(
             )
         ],
         async_call_tool=AsyncMock(return_value=llm.ToolResult(data={"state": "on"})),
+        custom_serializer=None,
     )
     monkeypatch.setattr(llm, "async_get_api", AsyncMock(return_value=fake_api))
     entry = _entry(
@@ -248,6 +249,103 @@ async def test_handle_message_tool_call_loop(
     assert tool_messages[0]["tool_call_id"] == "call-1"
     assert json.loads(tool_messages[0]["content"]) == {"state": "on"}
     assert second_payload["tools"][0]["function"]["name"] == "HassTurnOn"
+
+
+async def test_tool_call_loop_with_selector_parameters(
+    hass, aioclient_mock, models_response: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tools with selector parameters convert via the API custom serializer.
+
+    Integration-defined tools can carry selector instances in their parameter
+    schemas. Without passing the LLM API's custom serializer to the schema
+    conversion, probatio raises a TypeError on the unhashable selector and the
+    whole conversation fails.
+    """
+    # Arrange: a fake LLM API whose tool parameters contain a SelectSelector
+    fake_api = SimpleNamespace(
+        api_prompt="",
+        tools=[
+            SimpleNamespace(
+                name="HassTurnOn",
+                description="Turn on a device",
+                parameters=probatio.Schema(
+                    {
+                        probatio.Required("domain"): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=["light", "switch"],
+                                mode=selector.SelectSelectorMode.DROPDOWN,
+                            )
+                        ),
+                    }
+                ),
+            )
+        ],
+        async_call_tool=AsyncMock(return_value=llm.ToolResult(data={"state": "on"})),
+        custom_serializer=llm.selector_serializer,
+    )
+    monkeypatch.setattr(llm, "async_get_api", AsyncMock(return_value=fake_api))
+    entry = _entry(
+        {
+            CONF_MODEL: "mistral-5-0-flash",
+            CONF_STREAMING: False,
+            CONF_LLM_HASS_API: "assist",
+        }
+    )
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    calls = 0
+
+    async def _responses(method: str, url: Any, data: Any) -> Any:
+        """Return the tool call first, then the final answer."""
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return AiohttpClientMockResponse(
+                method,
+                url,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call-1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "HassTurnOn",
+                                            "arguments": '{"domain": "light"}',
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            )
+        return AiohttpClientMockResponse(
+            method,
+            url,
+            json={
+                "choices": [
+                    {"message": {"role": "assistant", "content": "Light is on"}}
+                ]
+            },
+        )
+
+    aioclient_mock.post(CHAT_URL, side_effect=_responses)
+
+    # Act
+    result = await entity.internal_async_process(_user_input("Turn on the light"))
+
+    # Assert: the conversation completes and the selector converted to an enum
+    assert result.response.speech["plain"]["speech"] == "Light is on"
+    _, _, first_payload, _ = aioclient_mock.mock_calls[1]
+    assert first_payload["tools"][0]["function"]["parameters"]["properties"][
+        "domain"
+    ] == {"type": "string", "enum": ["light", "switch"]}
 
 
 async def test_handle_message_api_error(
@@ -403,6 +501,7 @@ async def test_too_many_tool_call_rounds(
         api_prompt="",
         tools=[],
         async_call_tool=AsyncMock(return_value=llm.ToolResult(data={})),
+        custom_serializer=None,
     )
     monkeypatch.setattr(llm, "async_get_api", AsyncMock(return_value=fake_api))
     entry = _entry(
@@ -545,6 +644,7 @@ async def test_handle_message_streaming_tool_call_loop(
             )
         ],
         async_call_tool=AsyncMock(return_value=llm.ToolResult(data={"state": "on"})),
+        custom_serializer=None,
     )
     monkeypatch.setattr(llm, "async_get_api", AsyncMock(return_value=fake_api))
     entry = _entry(

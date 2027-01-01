@@ -147,7 +147,11 @@ class MistralConversationEntity(ConversationEntity):
         for _ in range(MAX_TOOL_CALL_ROUNDS):
             messages = await content_to_messages(self.hass, chat_log.content, model)
             tools = (
-                tools_to_mistral(chat_log.llm_api.tools) if chat_log.llm_api else None
+                tools_to_mistral(
+                    chat_log.llm_api.tools, chat_log.llm_api.custom_serializer
+                )
+                if chat_log.llm_api
+                else None
             )
             payload = build_chat_payload(self._subentry.data, messages, tools)
             if self._attr_supports_streaming:

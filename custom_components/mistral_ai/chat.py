@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -108,15 +108,24 @@ async def content_to_messages(
     return messages
 
 
-def tools_to_mistral(tools: list[llm.Tool]) -> list[dict[str, Any]]:
-    """Convert Home Assistant LLM tools to Mistral tool definitions."""
+def tools_to_mistral(
+    tools: list[llm.Tool], custom_serializer: Callable[[Any], Any] | None = None
+) -> list[dict[str, Any]]:
+    """Convert Home Assistant LLM tools to Mistral tool definitions.
+
+    ``custom_serializer`` is the serializer of the providing LLM API. Parameter
+    schemas of integration-defined tools can contain selector instances, which
+    only convert to JSON schema when that serializer is passed through.
+    """
     return [
         {
             "type": "function",
             "function": {
                 "name": tool.name,
                 "description": tool.description or "",
-                "parameters": probatio.to_json_schema(tool.parameters),
+                "parameters": probatio.to_json_schema(
+                    tool.parameters, custom_serializer=custom_serializer
+                ),
             },
         }
         for tool in tools
