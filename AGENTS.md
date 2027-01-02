@@ -1,136 +1,111 @@
 # AGENTS.md
 
-## Scope and Priorities
+Guidance for coding agents working in this repository. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) before changing or reviewing code; it covers
+the development setup, Python and test standards, and error handling.
 
-Follow runtime instructions first, then this file, then the repository's
-configured tooling. Treat the implementation and configuration as newer than
-examples or assumptions in documentation.
+## Project
 
-Keep changes small and directly related to the request. Do not refactor or
-clean up unrelated code. State assumptions and tradeoffs when they materially
-affect the solution.
+Connector for Mistral AI is a Home Assistant custom integration (domain
+`mistral_connector`). It provides conversation agents, AI tasks,
+text-to-speech, and speech-to-text through the Mistral AI API.
 
-## Project Context
+| Path | Content |
+| --- | --- |
+| `custom_components/mistral_connector/` | The integration |
+| `tests/` | Tests, fixtures, and snapshots |
+| `scripts/quality_check.py` | The quality gate, also run by CI |
+| `release-notes/` | One changelog per release |
 
-- This is a Home Assistant custom integration for the Mistral AI API
-  (domain `mistral_connector`). It provides conversation agents, AI tasks,
-  text-to-speech, and speech-to-text for Home Assistant and its Assist
-  pipelines.
-- Integration code is in `custom_components/mistral_connector/`; tests are in
-  `tests/`.
-- [PLAN.md](PLAN.md) is the binding concept document. It defines the
-  architecture (one config entry per Mistral account, four subentry types),
-  the capability-driven configuration sourced from `GET /v1/models`, the
-  error-handling taxonomy (section 5.5), and the quality-scale strategy.
-  Follow it; when architecture decisions change, update PLAN.md in the same
-  change.
-- The `MistralClient` lives in `custom_components/mistral_connector/api.py` inside
-  this repository and uses Home Assistant's shared aiohttp session. There are
-  no runtime dependencies. If the client is later extracted into a separate
-  PyPI package, treat that package as an external codebase: never edit its
-  files from this repository; explain the required library change, its
-  rationale, and the expected version bump instead. The extracted package
-  must ship a `py.typed` marker (PEP 561).
-- Config entry = Mistral account (API key + region, reauthentication at the
-  entry). Repeatable, independently configurable parts are config subentries
-  of four types: `conversation`, `ai_task`, `tts`, `stt`. Do not move
-  per-instance settings into the config entry options.
-- Model capabilities come from `GET /v1/models` at runtime, never from a
-  maintained static matrix and never from a runtime learning mechanism.
-  Filter models strictly over the boolean flags in `capabilities`; use the
-  `*_capabilities` objects only for option values. `null` or an empty list
-  means "not applicable": hide the field and do not send the parameter.
-- Entity `unique_id` values derive from the config subentry ID, never from
-  the model ID, so a model change keeps entity history.
-- Error handling follows the taxonomy in PLAN.md section 5.5: 401/403 map to
-  `ConfigEntryAuthFailed` (setup) or a reauth prompt (runtime), 429 respects
-  `Retry-After`, 5xx/timeout map to `ConfigEntryNotReady` (setup) or
-  `HomeAssistantError` (runtime). Never log the API key, prompts, responses,
-  or audio content. 4xx exceptions may include the API's own error `message`
-  field, truncated and with the API key scrubbed, so client errors stay
-  diagnosable.
-- The production integration and `scripts` run under Pyright strict, while
-  tests stay in standard type-checking mode; strict-mode exceptions are
-  limited to the targeted, documented `# pyright: ignore` comments listed in
-  `pyproject.toml` (the Home Assistant cached-property override and HA helper
-  member types pyright cannot resolve).
+## Working Principles
 
-## Python and Tests
+- Keep changes small and directly related to the request. Do not refactor or
+  clean up unrelated code.
+- When documentation and code disagree, check the code and configuration, then
+  correct the documentation.
+- State assumptions and tradeoffs when they materially affect the solution.
 
-For Python implementation, test, or review work, read
-[CONTRIBUTING.md](CONTRIBUTING.md) before starting.
+## Architecture
 
-## Local Quality Gate
+These decisions are binding. If a task requires changing one of them, ask first
+and update this section in the same change.
 
-Before proposing a commit or push, run the complete quality gate. For
-development setup and commands, read the [Development](README.md#development)
-section in `README.md`.
+- **Accounts and subentries:** A config entry is one Mistral account (API key
+  and region). Everything that can exist more than once is a config subentry of
+  type `conversation`, `ai_task`, `tts`, or `stt`. Do not move per-instance
+  settings into the config entry.
+- **Model capabilities:** They come from `GET /v1/models` at runtime, never
+  from a static matrix or a learning mechanism. Filter models only by the
+  boolean flags in `capabilities`; use the `*_capabilities` objects only for
+  option values. `null` or an empty list means "not applicable": hide the field
+  and do not send the parameter.
+- **Entity identity:** `unique_id` derives from the subentry ID, never from the
+  model ID, so that changing the model keeps the entity and its history.
+- **API client:** All HTTP access goes through `MistralClient` in `api.py`,
+  which uses Home Assistant's shared aiohttp session. The integration has no
+  runtime dependencies.
+- **Privacy:** Never log the API key, prompts, responses, or audio content.
 
-## Git, Pull Requests, and Releases
+## Quality
 
-- `main` is protected. Use short-lived branches and pull requests; never
-  commit or merge directly to `main` without an explicitly confirmed emergency
-  bypass.
-- Before creating a new branch, run `git fetch origin` and fast-forward local
-  `main` to `origin/main` so work starts from the latest merged state.
-- When a pull request implements an issue, include `Closes #<issue-number>` in
-  its body so GitHub closes the issue when the pull request merges.
-- Stage only requested files. Before committing, show the files, summary, and
-  proposed Conventional Commit message; no additional confirmation is needed.
-- Wait for the GitHub `quality-check`, `hassfest`, and `hacs` jobs before
-  treating a PR as merge-ready.
-  Use GitHub squash merge only with explicit authorization.
-- For multi-line GitHub issue or PR bodies, use a heredoc or `--body-file` so
-  GitHub receives real newlines, then verify the rendered body.
-- After a merge, fast-forward local `main` and delete the confirmed merged
-  local branch.
-- Releases must keep `pyproject.toml` and `manifest.json` versions aligned.
-  For a release, analyze commits since the previous tag, propose the semantic
-  version bump and changelog, and wait for confirmation. Land the version bump
-  and the confirmed changelog as `release-notes/vX.Y.Z.md` through a PR, then
-  create the tag on the merged `main` commit: stable releases use `vX.Y.Z`,
-  prereleases use `vX.Y.Z-alpha.N`, `-beta.N`, or `-rc.N`.
-- HACS `zip_release` assets must contain the integration files at the zip
-  root (build from inside `custom_components/<domain>/`, e.g.
-  `cd custom_components/mistral_connector && zip -r ../../mistral_connector.zip . -x
-  '*__pycache__*'`), not wrapped in a `<domain>/` folder: HACS extracts the
-  zip into `custom_components/<domain>/`, so a wrapped folder nests the
-  integration one level too deep and `manifest.json` is not found.
-- Write release notes as `# Changelog`, followed by only the applicable
-  sections in this order: `### Breaking Changes 🚨`, `### New Features 💫`,
-  `### Other Changes ☀️`, and `### Bug Fixes 🐞`. Omit empty sections instead
-  of adding `None` entries. Each entry is
-  ``- `short-sha` Summary. ([#PR](https://github.com/owner/repo/pull/PR))``.
+- Run the complete [quality gate](CONTRIBUTING.md#quality-checks) before
+  committing. Report failures as they are; do not lower thresholds or skip
+  tests to make it pass.
+- Update `custom_components/mistral_connector/quality_scale.yaml` when a change
+  affects the status of a rule.
 
-## Pull Request Reviews
+## Documentation
 
-Every pull request requires two independent reviews before merge, each by a
-fresh subagent session with no prior context:
+- `README.md` is for users of the integration, `CONTRIBUTING.md` is for
+  developers, and this file holds the architecture and agent rules. Do not
+  repeat content across them.
+- Update affected documentation in the same change.
+- Write documentation, commit messages, issues, and pull requests in English,
+  even when the conversation is in another language.
 
-1. one session on GLM 5.3 (`zai-glm-5-3`, reasoning effort high)
-2. one session on Mistral Large 4 (`mistral-large-4-0`, reasoning effort high)
+## Git and Pull Requests
 
-Both review the PR diff against PLAN.md, this file and CONTRIBUTING.md and
-report findings with severity (critical/high/medium/low) back to the
-coordinating session. Review sessions are read-only: they never modify files
-and never comment on the PR directly. Address critical and high findings
-before merge; document accepted medium/low findings in the PR body.
+- `main` is protected on GitHub: changes land only through pull requests with
+  green checks, and force pushes are blocked, also for administrators. Never
+  weaken or bypass the protection without the user's explicit confirmation.
+- Run `git fetch origin`, fast-forward local `main`, and create a short-lived
+  branch from it.
+- Stage only files that belong to the change, and use
+  [Conventional Commits](https://www.conventionalcommits.org/).
+- Add `Closes #<issue-number>` to the pull request body when it resolves an
+  issue.
+- A pull request is ready to merge when `quality-check`, `hassfest`, and `hacs`
+  are green. Use squash merge, and merge only when the user explicitly asks for
+  it.
+- After a merge, fast-forward local `main` and delete the merged local branch.
 
-Pure documentation PRs (changes limited to Markdown/docs files, no code)
-do not require the dual review and may be merged directly once CI is green.
+## Releases
 
-## Documentation Drift
+1. Review the commits since the previous tag, propose a semantic version and a
+   changelog, and wait for confirmation.
+2. Set the same version in `pyproject.toml` and
+   `custom_components/mistral_connector/manifest.json`, add the changelog as
+   `release-notes/vX.Y.Z.md`, and land both through a pull request.
+3. After the merge, tag the commit on `main` as `vX.Y.Z`. Prereleases use
+   `vX.Y.Z-alpha.N`, `-beta.N`, or `-rc.N`.
+4. Build the release asset from the tag:
 
-After changes to architecture, dependencies, setup, tests, CI, GitHub policy,
-or releases, check `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `PLAN.md`,
-`pyproject.toml`, and relevant `.github/workflows/` files. Update affected
-documentation in the same change, or explicitly state that no update was
-needed.
+   ```bash
+   git archive --format=zip --output=mistral_connector.zip vX.Y.Z:custom_components/mistral_connector
+   ```
 
-## Agent skills
+   The integration files must be at the root of the zip, because it is
+   extracted directly into `custom_components/mistral_connector/`.
+5. Publish a GitHub release for the tag with the changelog as its text and
+   `mistral_connector.zip` attached.
 
-### Issue tracker
+A changelog starts with `# Changelog` and contains only the sections that
+apply, in this order:
 
-Issues and specs live in this repository's GitHub Issues once the repository
-is published. Write GitHub issues, tickets, and specifications in English,
-even when the surrounding conversation is in another language.
+- `### Breaking Changes 🚨`
+- `### New Features 💫`
+- `### Other Changes ☀️`
+- `### Bug Fixes 🐞`
+
+Each entry has the form
+``- `short-sha` Summary. ([#PR](https://github.com/owner/repo/pull/PR))``.

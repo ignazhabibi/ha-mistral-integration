@@ -7,9 +7,6 @@
 # Rule names and tiers follow contributors.home-assistant.io (verified
 # 2027-01 against source/_docs/core/quality-scale in
 # home-assistant/contributors.home-assistant.io).
-#
-# Created in v1.19 (PR #16) — PLAN.md section 6 referenced this file
-# since v1.1, but it had never been committed (external review finding).
 
 rules:
   # --- Bronze (20) ---
@@ -25,7 +22,7 @@ rules:
   brands:
     status: done
     reason: >-
-      brand/ assets in correct dimensions (256/512 icon, 512x256 logo).
+      brand/ icon assets in correct dimensions (256 and 512).
       Deliberately neutral placeholder graphics (Mistral logo is
       trademark-problematic); real assets tracked as an open point.
   common-modules:
@@ -40,7 +37,8 @@ rules:
     reason: config_flow.py at 100% coverage, enforced by the quality gate.
   dependency-transparency:
     status: done
-    reason: Zero external dependencies (requirements: []); shared aiohttp
+    reason: >-
+      Zero external dependencies (requirements: []); shared aiohttp
       session via async_get_clientsession.
   docs-actions:
     status: exempt
@@ -54,7 +52,7 @@ rules:
       home-assistant.io docs page).
   docs-installation-instructions:
     status: done
-    reason: README documents HACS installation.
+    reason: README documents Marketplace and manual installation.
   docs-removal-instructions:
     status: done
     reason: Removal via the standard HA UI flow; README covers setup.
@@ -100,7 +98,7 @@ rules:
       region, subentry options).
   docs-installation-parameters:
     status: done
-    reason: README documents installation parameters (HACS, API key).
+    reason: README documents installation parameters (Marketplace, API key).
   entity-unavailable:
     status: todo
     reason: >-
@@ -146,12 +144,11 @@ rules:
     status: todo
     reason: Gold docs package deferred; README covers the need initially.
   docs-examples:
-    status: todo
-    reason: Gold docs package deferred.
+    status: done
+    reason: README contains examples for AI tasks and text-to-speech.
   docs-known-limitations:
-    status: todo
-    reason: Gold docs package deferred; known limitations are tracked in
-      PLAN.md open points.
+    status: done
+    reason: README documents the known limitations.
   docs-supported-devices:
     status: exempt
     reason: No physical devices.

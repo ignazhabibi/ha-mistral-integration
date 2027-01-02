@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mistral_connector"
-version = "0.2.3"
+version = "0.3.0"
 description = "Home Assistant connector for the Mistral AI API (conversation agents, AI tasks, TTS, STT)"
 authors = [
   { name = "Michael", email = "notme@bieber-home.net" },

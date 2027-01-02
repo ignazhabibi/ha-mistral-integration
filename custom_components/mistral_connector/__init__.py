@@ -1,4 +1,4 @@
-"""The Mistral AI integration."""
+"""The Connector for Mistral AI integration."""
 
 from __future__ import annotations
 

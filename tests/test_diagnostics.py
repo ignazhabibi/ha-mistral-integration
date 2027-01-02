@@ -1,4 +1,4 @@
-"""Tests for the diagnostics of the Mistral AI integration."""
+"""Tests for the diagnostics of the Connector for Mistral AI integration."""
 
 from __future__ import annotations
 

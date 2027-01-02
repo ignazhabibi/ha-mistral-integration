@@ -1,4 +1,4 @@
-"""AI task entity for the Mistral AI integration."""
+"""AI task entity for the Connector for Mistral AI integration."""
 
 from __future__ import annotations
 

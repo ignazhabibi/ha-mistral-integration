@@ -1,4 +1,4 @@
-"""Config flow for the Mistral AI integration."""
+"""Config flow for the Connector for Mistral AI integration."""
 
 from __future__ import annotations
 

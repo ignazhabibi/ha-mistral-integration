@@ -1,5 +1,37 @@
 # Contributing
 
+This guide is for everyone who works on the code. Installation and usage are
+described in the [README](README.md).
+
+The binding architecture decisions and the release process are documented in
+[AGENTS.md](AGENTS.md), which also contains the rules for coding agents.
+
+## Development Setup
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install '.[dev]'
+pre-commit install --install-hooks
+```
+
+## Quality Checks
+
+Run the complete quality gate before proposing a commit or push:
+
+```bash
+python scripts/quality_check.py
+```
+
+It runs Ruff (lint and format), Pyright, and pytest with the coverage check
+described in [Snapshots and CI](#snapshots-and-ci). To run the same gate
+through pre-commit:
+
+```bash
+pre-commit run --all-files
+```
+
 ## Python
 
 - Python 3.14+ is the project baseline. Follow the Ruff and Pyright
@@ -17,7 +49,7 @@
   entry is received.
 - Use specific exceptions and EAFP where appropriate. Do not catch bare
   `Exception` or leak HTTP-layer exceptions into integration logic; translate
-  API errors according to the taxonomy in PLAN.md section 5.5.
+  API errors according to [Error Handling](#error-handling).
 - Use descriptive identifiers. Avoid single-letter local variables except for
   conventional, short-lived uses; name booleans with `is_`, `has_`, or
   `should_`. Sort collections when their order has no semantic meaning.
@@ -25,6 +57,23 @@
   periods and free of secrets, prompts, responses, and audio content.
 - Start every Python file, including test files, with a concise module docstring
   describing its purpose.
+
+## Error Handling
+
+| Situation | During setup | At runtime |
+| --- | --- | --- |
+| 401/403 | `ConfigEntryAuthFailed`, which starts reauthentication | Start reauthentication and raise `HomeAssistantError` |
+| 429 | `ConfigEntryNotReady` with the `Retry-After` hint | `MistralRateLimitError` carrying `Retry-After`; not retried by the client |
+| 5xx, timeout, or network failure | `ConfigEntryNotReady`, without retries | `HomeAssistantError` after a limited number of retries with backoff; streaming requests are not retried |
+| Other 4xx | `ConfigEntryNotReady` | `HomeAssistantError` |
+| Cancelled stream | Not applicable | Close the SSE connection and propagate the cancellation without logging an error |
+
+- Speech-to-text is the exception at runtime: it logs a warning and returns
+  an error result instead of raising.
+- Never log the API key, prompts, responses, or audio content. Messages for
+  other 4xx errors may include the API's own `message` field, truncated and
+  with the API key scrubbed.
+- Diagnostics use an allowlist and redact secrets.
 
 ## Documentation and Comments
 
@@ -41,7 +90,7 @@
   and constraints; omit code paraphrases, agent reasoning notes, and abandoned
   implementation plans.
 - Code comments and docstrings must be self-contained: never reference
-  planning documents (such as PLAN.md), pull requests, issues, or review
+  planning documents, pull requests, issues, or review
   processes. Describe behavior and design rationale inherent to the code
   itself; process context belongs in PR descriptions and commit messages.
 
