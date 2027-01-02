@@ -3,9 +3,8 @@
 This guide is for everyone who works on the code. Installation and usage are
 described in the [README](README.md).
 
-The architecture decisions are documented in
-[AGENTS.md](AGENTS.md#project-context). Automated coding agents must follow
-that file completely.
+The binding architecture decisions and the release process are documented in
+[AGENTS.md](AGENTS.md), which also contains the rules for coding agents.
 
 ## Development Setup
 
