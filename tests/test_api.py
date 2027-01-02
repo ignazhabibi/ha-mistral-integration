@@ -17,8 +17,8 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
 from yarl import URL
 
-import custom_components.mistral_ai as integration
-from custom_components.mistral_ai.api import (
+import custom_components.mistral_connector as integration
+from custom_components.mistral_connector.api import (
     MistralAuthError,
     MistralClient,
     MistralConnectionError,
@@ -26,7 +26,7 @@ from custom_components.mistral_ai.api import (
     MistralRateLimitError,
     _audio_content_type,
 )
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     DEFAULT_BASE_URL,
     DOMAIN,
     MODELS_CACHE_TTL,
@@ -65,7 +65,7 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_sleep(delay: float) -> None:
         """Swallow retry delays."""
 
-    monkeypatch.setattr("custom_components.mistral_ai.api.sleep", fake_sleep)
+    monkeypatch.setattr("custom_components.mistral_connector.api.sleep", fake_sleep)
 
 
 async def test_get_models_uses_cache(
@@ -244,7 +244,7 @@ async def test_server_error_retries_then_succeeds(
     async def fake_sleep(delay: float) -> None:
         sleeps.append(delay)
 
-    monkeypatch.setattr("custom_components.mistral_ai.api.sleep", fake_sleep)
+    monkeypatch.setattr("custom_components.mistral_connector.api.sleep", fake_sleep)
 
     # Act
     models = await client.async_get_models()
@@ -758,7 +758,7 @@ async def test_validate_api_key_rejected(
 def test_package_import() -> None:
     """The package, its constants and the typed config entry alias import."""
     # Assert
-    assert DOMAIN == "mistral_ai"
+    assert DOMAIN == "mistral_connector"
     assert integration.MistralConfigEntry is not None
 
 
@@ -810,7 +810,9 @@ async def test_stream_cancellation_not_wrapped(
         raise asyncio.CancelledError
         yield  # pragma: no cover
 
-    monkeypatch.setattr("custom_components.mistral_ai.api._iter_sse", cancelled_iter)
+    monkeypatch.setattr(
+        "custom_components.mistral_connector.api._iter_sse", cancelled_iter
+    )
 
     # Act and assert
     with pytest.raises(asyncio.CancelledError):
@@ -870,7 +872,7 @@ async def test_backoff_progression(
     async def fake_sleep(delay: float) -> None:
         sleeps.append(delay)
 
-    monkeypatch.setattr("custom_components.mistral_ai.api.sleep", fake_sleep)
+    monkeypatch.setattr("custom_components.mistral_connector.api.sleep", fake_sleep)
 
     # Act and assert
     with pytest.raises(MistralConnectionError):

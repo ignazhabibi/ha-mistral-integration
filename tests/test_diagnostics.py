@@ -12,7 +12,7 @@ from homeassistant.const import CONF_API_KEY
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     CONF_API_REGION,
     CONF_INSTRUCTION,
     CONF_MODEL,
@@ -21,7 +21,7 @@ from custom_components.mistral_ai.const import (
     SUBENTRY_TYPE_CONVERSATION,
     SUBENTRY_TYPE_TTS,
 )
-from custom_components.mistral_ai.diagnostics import (
+from custom_components.mistral_connector.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 

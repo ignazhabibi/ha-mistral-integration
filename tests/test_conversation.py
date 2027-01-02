@@ -23,14 +23,14 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse
 
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     CONF_API_REGION,
     CONF_MODEL,
     CONF_STREAMING,
     DOMAIN,
     SUBENTRY_TYPE_CONVERSATION,
 )
-from custom_components.mistral_ai.conversation import MistralConversationEntity
+from custom_components.mistral_connector.conversation import MistralConversationEntity
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
@@ -702,7 +702,7 @@ async def test_too_many_tool_call_rounds(
     """Endless tool calls abort with a speakable error."""
     # Arrange: a single allowed round that always requests another tool call
     monkeypatch.setattr(
-        "custom_components.mistral_ai.conversation.MAX_TOOL_CALL_ROUNDS", 1
+        "custom_components.mistral_connector.conversation.MAX_TOOL_CALL_ROUNDS", 1
     )
     fake_api = SimpleNamespace(
         api_prompt="",

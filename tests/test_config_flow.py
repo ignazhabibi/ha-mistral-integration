@@ -12,8 +12,8 @@ from homeassistant.const import CONF_API_KEY
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.mistral_ai.config_flow import _unique_id_for_key
-from custom_components.mistral_ai.const import CONF_API_REGION, DOMAIN
+from custom_components.mistral_connector.config_flow import _unique_id_for_key
+from custom_components.mistral_connector.const import CONF_API_REGION, DOMAIN
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
@@ -57,7 +57,7 @@ async def test_user_flow_success(hass, aioclient_mock, models_response: dict) ->
     # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_API_KEY: "test-key", CONF_API_REGION: "global"}
-    assert result["title"] == "Mistral AI"
+    assert result["title"] == "Connector for Mistral AI"
 
 
 async def test_user_flow_success_eu_region(

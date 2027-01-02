@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-INTEGRATION_PATH = Path("custom_components/mistral_ai")
+INTEGRATION_PATH = Path("custom_components/mistral_connector")
 COVERAGE_REPORT = PROJECT_ROOT / ".coverage-report.json"
 MODULE_LINE_COVERAGE_THRESHOLD = 95.0
 CONFIG_FLOW_LINE_COVERAGE_THRESHOLD = 100.0

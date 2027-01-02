@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.mistral_ai.models import (
+from custom_components.mistral_connector.models import (
     deduplicate_models,
     default_temperature,
     filter_by_capability,

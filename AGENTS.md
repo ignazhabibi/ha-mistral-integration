@@ -13,10 +13,10 @@ affect the solution.
 ## Project Context
 
 - This is a Home Assistant custom integration for the Mistral AI API
-  (domain `mistral_ai`). It provides conversation agents, AI tasks,
+  (domain `mistral_connector`). It provides conversation agents, AI tasks,
   text-to-speech, and speech-to-text for Home Assistant and its Assist
   pipelines.
-- Integration code is in `custom_components/mistral_ai/`; tests are in
+- Integration code is in `custom_components/mistral_connector/`; tests are in
   `tests/`.
 - [PLAN.md](PLAN.md) is the binding concept document. It defines the
   architecture (one config entry per Mistral account, four subentry types),
@@ -24,7 +24,7 @@ affect the solution.
   error-handling taxonomy (section 5.5), and the quality-scale strategy.
   Follow it; when architecture decisions change, update PLAN.md in the same
   change.
-- The `MistralClient` lives in `custom_components/mistral_ai/api.py` inside
+- The `MistralClient` lives in `custom_components/mistral_connector/api.py` inside
   this repository and uses Home Assistant's shared aiohttp session. There are
   no runtime dependencies. If the client is later extracted into a separate
   PyPI package, treat that package as an external codebase: never edit its
@@ -92,7 +92,7 @@ section in `README.md`.
   prereleases use `vX.Y.Z-alpha.N`, `-beta.N`, or `-rc.N`.
 - HACS `zip_release` assets must contain the integration files at the zip
   root (build from inside `custom_components/<domain>/`, e.g.
-  `cd custom_components/mistral_ai && zip -r ../../mistral_ai.zip . -x
+  `cd custom_components/mistral_connector && zip -r ../../mistral_connector.zip . -x
   '*__pycache__*'`), not wrapped in a `<domain>/` folder: HACS extracts the
   zip into `custom_components/<domain>/`, so a wrapped folder nests the
   integration one level too deep and `manifest.json` is not found.

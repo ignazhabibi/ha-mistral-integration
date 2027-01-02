@@ -24,13 +24,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     CONF_API_REGION,
     CONF_MODEL,
     DOMAIN,
     SUBENTRY_TYPE_STT,
 )
-from custom_components.mistral_ai.stt import MistralSTTEntity, _ensure_wav_container
+from custom_components.mistral_connector.stt import (
+    MistralSTTEntity,
+    _ensure_wav_container,
+)
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"

@@ -1,6 +1,6 @@
 """Constants for the Mistral AI integration."""
 
-DOMAIN = "mistral_ai"
+DOMAIN = "mistral_connector"
 
 CONF_API_REGION = "api_region"
 
