@@ -180,6 +180,30 @@ async def test_conversation_flow_create(
     assert subentries[0].title == "Assist"
 
 
+async def test_conversation_temperature_slider_capped(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """The temperature slider is capped at 1.0 (model defaults range 0-1)."""
+    # Arrange
+    entry = await _setup_entry(hass, aioclient_mock, models_response)
+    result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)
+
+    # Act
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
+    )
+
+    # Assert: the number selector caps the slider at 1.0
+    assert result["step_id"] == "options"
+    selector = next(
+        value
+        for key, value in result["data_schema"].schema.items()
+        if str(key) == CONF_TEMPERATURE
+    )
+    assert selector.config["max"] == 1.0
+    assert selector.config["min"] == 0
+
+
 async def test_conversation_options_without_temperature(
     hass,
     aioclient_mock,

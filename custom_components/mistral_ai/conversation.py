@@ -29,7 +29,7 @@ from .api import MistralAuthError, MistralClient, MistralError
 from .chat import (
     build_chat_payload,
     content_to_messages,
-    extract_content_text,
+    extract_content_parts,
     extract_message,
     parse_tool_calls,
     tools_to_mistral,
@@ -187,10 +187,14 @@ class MistralConversationEntity(ConversationEntity):
                 "The model requested tool calls, but no Home Assistant LLM API "
                 "is configured for this agent"
             )
+        text, thinking = extract_content_parts(message.get("content"))
         content = AssistantContent(
             agent_id=agent_id,
-            content=extract_content_text(message.get("content")),
-            thinking_content=_text_or_none(
+            content=text,
+            # Block-format thinking wins; the string fields are kept as a
+            # fallback for models that deliver reasoning that way.
+            thinking_content=thinking
+            or _text_or_none(
                 message.get("reasoning_content") or message.get("reasoning")
             ),
             tool_calls=tool_calls or None,
@@ -285,11 +289,19 @@ def _choice_delta(
     delta = choice_dict.get("delta")
     if isinstance(delta, dict):
         delta_dict = cast(dict[str, Any], delta)
-        if text := extract_content_text(delta_dict.get("content")):
+        text, block_thinking = extract_content_parts(delta_dict.get("content"))
+        if text:
             out["content"] = text
-        thinking = delta_dict.get("reasoning_content") or delta_dict.get("reasoning")
-        if isinstance(thinking, str) and thinking:
-            out["thinking_content"] = thinking
+        if block_thinking:
+            out["thinking_content"] = block_thinking
+        else:
+            # String-field fallback for models that deliver reasoning as
+            # reasoning_content/reasoning instead of content blocks.
+            thinking = delta_dict.get("reasoning_content") or delta_dict.get(
+                "reasoning"
+            )
+            if isinstance(thinking, str) and thinking:
+                out["thinking_content"] = thinking
         raw_calls = delta_dict.get("tool_calls")
         if isinstance(raw_calls, list):
             for raw_call in cast(list[Any], raw_calls):

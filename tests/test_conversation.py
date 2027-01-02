@@ -321,6 +321,143 @@ async def test_handle_message_tool_call_loop(
     assert second_payload["tools"][0]["function"]["name"] == "HassTurnOn"
 
 
+async def test_handle_message_tool_call_loop_replays_thinking(
+    hass, aioclient_mock, models_response: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Thinking blocks are captured and replayed in the next round."""
+    # Arrange: a fake LLM API whose tool call returns a fixed result
+    fake_api = SimpleNamespace(
+        api_prompt="",
+        tools=[
+            SimpleNamespace(
+                name="HassTurnOn",
+                description="Turn on a device",
+                parameters=probatio.Schema({}),
+            )
+        ],
+        async_call_tool=AsyncMock(return_value=llm.ToolResult(data={"state": "on"})),
+        custom_serializer=None,
+    )
+    monkeypatch.setattr(llm, "async_get_api", AsyncMock(return_value=fake_api))
+    entry = _entry(
+        {
+            CONF_MODEL: "mistral-5-0-flash",
+            CONF_STREAMING: False,
+            CONF_LLM_HASS_API: "assist",
+        }
+    )
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    calls = 0
+
+    async def _responses(method: str, url: Any, data: Any) -> Any:
+        """Return thinking + tool call first, then the final answer."""
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return AiohttpClientMockResponse(
+                method,
+                url,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": [
+                                    {
+                                        "type": "thinking",
+                                        "thinking": [
+                                            {
+                                                "type": "text",
+                                                "text": "I should turn on the light",
+                                            }
+                                        ],
+                                    },
+                                    {"type": "text", "text": "I'll turn it on"},
+                                ],
+                                "tool_calls": [
+                                    {
+                                        "id": "call-1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "HassTurnOn",
+                                            "arguments": '{"name": "light"}',
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            )
+        return AiohttpClientMockResponse(
+            method,
+            url,
+            json={
+                "choices": [
+                    {"message": {"role": "assistant", "content": "Light is on"}}
+                ]
+            },
+        )
+
+    aioclient_mock.post(CHAT_URL, side_effect=_responses)
+
+    # Act
+    result = await entity.internal_async_process(_user_input("Turn on the light"))
+
+    # Assert: the spoken answer is clean text only
+    assert result.response.speech["plain"]["speech"] == "Light is on"
+    # The second request replays the assistant message with exactly one
+    # leading ThinkChunk followed by the text block (Mistral docs)
+    _, _, second_payload, _ = aioclient_mock.mock_calls[2]
+    assistant = [m for m in second_payload["messages"] if m["role"] == "assistant"]
+    assert assistant[0]["content"] == [
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "I should turn on the light"}],
+        },
+        {"type": "text", "text": "I'll turn it on"},
+    ]
+
+
+async def test_translate_stream_thinking_blocks(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Streaming deltas split block content into text and thinking."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    async def _chunks() -> AsyncGenerator[dict[str, Any]]:
+        yield {
+            "choices": [
+                {
+                    "delta": {
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": [{"type": "text", "text": "let me think"}],
+                            },
+                            {"type": "text", "text": "Hello"},
+                        ]
+                    }
+                }
+            ]
+        }
+        yield {"choices": [{"delta": {"content": " there"}}]}
+
+    # Act
+    deltas = [delta async for delta in entity._translate_stream(_chunks())]
+
+    # Assert: text and thinking travel in separate fields
+    assert deltas[0].get("content") == "Hello"
+    assert deltas[0].get("thinking_content") == "let me think"
+    assert deltas[1].get("content") == " there"
+    assert deltas[1].get("thinking_content") is None
+
+
 async def test_tool_call_loop_with_selector_parameters(
     hass, aioclient_mock, models_response: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

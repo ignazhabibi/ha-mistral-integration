@@ -271,7 +271,12 @@ def _temperature_field(
     return {
         vol.Optional(CONF_TEMPERATURE, default=default): selector.NumberSelector(  # pyright: ignore[reportUnknownMemberType]
             selector.NumberSelectorConfig(
-                min=0, max=1.5, step=0.05, mode=selector.NumberSelectorMode.SLIDER
+                # Capped at 1.0: model default temperatures range 0.0-1.0;
+                # higher values risk API 400 rejections.
+                min=0,
+                max=1.0,
+                step=0.05,
+                mode=selector.NumberSelectorMode.SLIDER,
             )
         )
     }

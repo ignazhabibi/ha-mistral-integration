@@ -20,6 +20,7 @@ from homeassistant.helpers import llm, selector
 from custom_components.mistral_ai.chat import (
     build_chat_payload,
     content_to_messages,
+    extract_content_parts,
     extract_content_text,
     extract_message,
     parse_tool_calls,
@@ -34,6 +35,10 @@ from custom_components.mistral_ai.const import (
 
 VISION_MODEL: dict[str, Any] = {"capabilities": {"vision": True}}
 TEXT_MODEL: dict[str, Any] = {"capabilities": {"vision": False}}
+REASONING_MODEL: dict[str, Any] = {
+    "capabilities": {"vision": False, "reasoning": True},
+    "reasoning_efforts": ["low", "high"],
+}
 
 
 async def test_content_to_messages_roles(hass) -> None:
@@ -168,6 +173,18 @@ def test_build_chat_payload_options() -> None:
     assert payload["reasoning_effort"] == "high"
     assert payload["tools"] == [{"type": "function", "function": {"name": "T"}}]
     assert payload["tool_choice"] == "auto"
+
+
+def test_build_chat_payload_clamps_stored_temperature() -> None:
+    """Stored temperatures above the cap are clamped at send time."""
+    # Act
+    payload = build_chat_payload(
+        {CONF_MODEL: "m", CONF_TEMPERATURE: 1.5},
+        [{"role": "user", "content": "Hi"}],
+    )
+
+    # Assert
+    assert payload["temperature"] == 1.0
 
 
 def test_build_chat_payload_minimal() -> None:
@@ -379,3 +396,108 @@ def test_extract_content_text_blocks_defensive() -> None:
     assert extract_content_text([{"type": "text"}]) is None
     assert extract_content_text([{"type": "text", "text": 42}]) is None
     assert extract_content_text(["not-a-dict", {"type": "text", "text": "hi"}]) == "hi"
+
+
+def test_extract_content_parts_string() -> None:
+    """Plain string content passes through as text with no thinking."""
+    # Arrange/Act/Assert
+    assert extract_content_parts("Hello") == ("Hello", None)
+    assert extract_content_parts("") == (None, None)
+    assert extract_content_parts(None) == (None, None)
+    assert extract_content_parts(42) == (None, None)
+
+
+def test_extract_content_parts_blocks() -> None:
+    """Text and thinking blocks are split into separate outputs."""
+    # Arrange
+    content = [
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "I need to respond"}],
+        },
+        {"type": "text", "text": "Hallo! Mir"},
+        {"type": "text", "text": " geht's gut."},
+    ]
+
+    # Act
+    text, thinking = extract_content_parts(content)
+
+    # Assert: thinking never leaks into the spoken text
+    assert text == "Hallo! Mir geht's gut."
+    assert thinking == "I need to respond"
+
+
+def test_extract_content_parts_thinking_only() -> None:
+    """Thinking-only content yields no text but keeps the trace."""
+    # Arrange
+    content = [{"type": "thinking", "thinking": [{"type": "text", "text": "hmm"}]}]
+
+    # Act/Assert
+    assert extract_content_parts(content) == (None, "hmm")
+
+
+def test_extract_content_parts_defensive() -> None:
+    """Malformed blocks are skipped; thinking accepts strings and lists."""
+    # Arrange/Act/Assert
+    assert extract_content_parts([{"type": "thinking", "thinking": "plain"}]) == (
+        None,
+        "plain",
+    )
+    assert extract_content_parts(
+        [{"type": "thinking", "thinking": ["a", {"type": "text", "text": "b"}]}]
+    ) == (None, "ab")
+    assert extract_content_parts([{"type": "thinking"}]) == (None, None)
+    assert extract_content_parts(
+        [{"type": "thinking", "thinking": {"type": "text", "text": "dict"}}]
+    ) == (None, "dict")
+    assert extract_content_parts(["not-a-dict", {"type": "text", "text": "hi"}]) == (
+        "hi",
+        None,
+    )
+    assert extract_content_parts([{"type": "text", "text": 42}]) == (None, None)
+
+
+async def test_content_to_messages_replays_thinking(hass) -> None:
+    """Assistant thinking is replayed as one leading ThinkChunk block."""
+    # Arrange
+    content = [
+        AssistantContent(
+            agent_id="agent", content="Hello", thinking_content="let me think"
+        ),
+        AssistantContent(agent_id="agent", content="Plain"),
+    ]
+
+    # Act
+    messages = await content_to_messages(hass, content, REASONING_MODEL)
+
+    # Assert: exactly one leading ThinkChunk, then the text block
+    assert messages[0] == {
+        "role": "assistant",
+        "content": [
+            {
+                "type": "thinking",
+                "thinking": [{"type": "text", "text": "let me think"}],
+            },
+            {"type": "text", "text": "Hello"},
+        ],
+    }
+    # Without thinking the plain string form is kept
+    assert messages[1] == {"role": "assistant", "content": "Plain"}
+
+
+async def test_content_to_messages_skips_thinking_for_non_reasoning_model(
+    hass,
+) -> None:
+    """ThinkChunks are not replayed to models without reasoning capability."""
+    # Arrange
+    content = [
+        AssistantContent(
+            agent_id="agent", content="Hello", thinking_content="let me think"
+        ),
+    ]
+
+    # Act
+    messages = await content_to_messages(hass, content, TEXT_MODEL)
+
+    # Assert: plain text only, no ThinkChunk
+    assert messages == [{"role": "assistant", "content": "Hello"}]
