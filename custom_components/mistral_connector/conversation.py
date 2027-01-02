@@ -42,12 +42,14 @@ from .const import (
     CONF_MODEL,
     CONF_PROMPT,
     CONF_STREAMING,
+    CONF_WEB_SEARCH,
     DEFAULT_PROMPT,
     DOMAIN,
     MAX_TOOL_CALL_ROUNDS,
     SUBENTRY_TYPE_CONVERSATION,
 )
 from .models import Model, get_model
+from .web_search import WebSearchAPI, add_web_search
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -109,13 +111,20 @@ class MistralConversationEntity(ConversationEntity):
             )
         return model
 
+    def _llm_apis(self) -> str | list[str] | llm.API | None:
+        """Return the selected LLM APIs, including the web search if enabled."""
+        if not self._subentry.data.get(CONF_WEB_SEARCH):
+            return self._llm_hass_api
+        web_search = WebSearchAPI(self.hass, self._entry, self._subentry.subentry_id)
+        return add_web_search(self.hass, self._llm_hass_api, web_search)
+
     async def _async_handle_message(
         self, user_input: ConversationInput, chat_log: ChatLog
     ) -> ConversationResult:
         """Handle one conversation turn against the chat completions API."""
         await chat_log.async_provide_llm_data(
             user_input.as_llm_context(DOMAIN),
-            user_llm_hass_api=self._llm_hass_api,
+            user_llm_hass_api=self._llm_apis(),
             user_llm_prompt=str(self._subentry.data.get(CONF_PROMPT) or DEFAULT_PROMPT),
             user_extra_system_prompt=user_input.extra_system_prompt,
         )

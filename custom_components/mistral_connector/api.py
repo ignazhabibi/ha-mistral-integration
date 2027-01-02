@@ -24,6 +24,7 @@ from .const import (
     CHAT_PATH,
     CHAT_TIMEOUT,
     CONNECT_TIMEOUT,
+    CONVERSATIONS_PATH,
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT,
     MODELS_CACHE_TTL,
@@ -314,6 +315,10 @@ class MistralClient:
             setup=setup,
             timeout=aiohttp.ClientTimeout(total=CHAT_TIMEOUT, connect=CONNECT_TIMEOUT),
         )
+
+    async def async_start_conversation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Start a conversation, which can use Mistral's built-in tools."""
+        return await self._request("POST", CONVERSATIONS_PATH, json=payload)
 
     async def async_stream_chat_completions(
         self, payload: dict[str, Any]

@@ -26,6 +26,7 @@ from custom_components.mistral_connector.const import (
     CONF_STREAMING,
     CONF_TEMPERATURE,
     CONF_VOICE,
+    CONF_WEB_SEARCH,
     DOMAIN,
     SUBENTRY_TYPE_AI_TASK,
     SUBENTRY_TYPE_CONVERSATION,
@@ -168,6 +169,7 @@ async def test_conversation_flow_create(
         CONF_MAX_TOKENS,
         CONF_REASONING_EFFORT,
         CONF_LLM_HASS_API,
+        CONF_WEB_SEARCH,
         CONF_STREAMING,
     }
 
@@ -182,6 +184,7 @@ async def test_conversation_flow_create(
     assert result["unique_id"] == "conversation:assist"
     assert result["data"][CONF_MODEL] == "mistral-5-0-flash"
     assert result["data"][CONF_TEMPERATURE] == 0.5
+    assert result["data"][CONF_WEB_SEARCH] is False
     assert result["data"][CONF_REASONING_EFFORT] == "high"
     subentries = list(entry.subentries.values())
     assert len(subentries) == 1
@@ -249,6 +252,7 @@ async def test_conversation_options_without_temperature(
         CONF_PROMPT,
         CONF_MAX_TOKENS,
         CONF_LLM_HASS_API,
+        CONF_WEB_SEARCH,
         CONF_STREAMING,
     }
 
@@ -608,6 +612,7 @@ async def test_subentry_reconfigure(
         CONF_TEMPERATURE,
         CONF_MAX_TOKENS,
         CONF_LLM_HASS_API,
+        CONF_WEB_SEARCH,
         CONF_STREAMING,
     }
 

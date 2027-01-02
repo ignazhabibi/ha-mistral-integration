@@ -87,6 +87,7 @@
             "max_tokens": "Maximalzahl Token in der Antwort",
             "reasoning_effort": "Reasoning-Aufwand",
             "llm_hass_api": "KI-Tools",
+            "web_search": "Websuche",
             "streaming": "Antworten streamen"
           },
           "data_description": {
@@ -95,6 +96,7 @@
             "max_tokens": "Begrenzt die Länge und damit die Kosten jeder Antwort. Bei einem zu niedrigen Wert werden Antworten abgeschnitten. Lass das Feld leer, um kein Limit zu setzen.",
             "reasoning_effort": "Wie gründlich das Modell nachdenkt, bevor es antwortet. Mehr Aufwand dauert länger, was bei Sprachsteuerung auffällt.",
             "llm_hass_api": "Worauf der Agent zugreifen darf. **Gerätesteuerung** (Device control) greift nur auf die Entitäten zu, die du für Sprachassistenten verfügbar machst. Wähle nichts aus, wenn der Agent nur chatten soll.",
+            "web_search": "Das Modell kann im Web suchen, wenn es aktuelle Informationen braucht. Mistral AI berechnet Suchen zusätzlich, und diese Antworten dauern länger. Nicht jedes Modell unterstützt das.",
             "streaming": "Zeigt die Antwort schon während des Schreibens an, statt auf den vollständigen Text zu warten."
           }
         }

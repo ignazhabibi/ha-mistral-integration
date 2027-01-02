@@ -77,6 +77,7 @@ and adjust the options. You only see options the selected model supports.
 | Maximum response tokens | Conversation agent, AI task | Limits the length, and therefore the cost, of each response |
 | Reasoning effort | Conversation agent | How much the model thinks before it answers; more effort takes longer |
 | AI tools | Conversation agent | What the agent may access, for example **Device control** to control your home; select nothing for an agent that only chats |
+| Web search | Conversation agent | Lets the model search the web when it needs current information; off by default, see [Web search](#web-search) |
 | Stream responses | Conversation agent | Shows the answer while it is being written |
 | Voice | Text-to-speech | The voice to use; the label shows its languages, for example "Lars (DE)" |
 | Style instruction | Text-to-speech | Describes how the voice should speak |
@@ -146,11 +147,24 @@ script:
 
 You can then use `{{ advice.data.dry_outside }}` in the following steps.
 
+## Web search
+
+Turn on **Web search** for a conversation agent to let it look up current
+information, for example "Who won the match yesterday?". The model decides when
+a search is needed, and the agent can still control your home in the same turn.
+
+- Mistral AI charges extra for searches, and these answers take longer.
+- Only the search question that the model writes goes to the search, not your
+  list of devices. The integration asks Mistral AI not to store it.
+- Not every model supports web search. If the agent says that it cannot search,
+  choose a different model.
+
 ## Known limitations
 
 - Which models you can choose depends on your Mistral account and region.
 - Images and other attachments are not supported in AI tasks.
 - Realtime speech models are not supported.
+- Web search is not available for AI tasks.
 
 ## Troubleshooting
 

@@ -11,6 +11,7 @@ CONF_TEMPERATURE = "temperature"
 CONF_MAX_TOKENS = "max_tokens"
 CONF_REASONING_EFFORT = "reasoning_effort"
 CONF_STREAMING = "streaming"
+CONF_WEB_SEARCH = "web_search"
 CONF_VOICE = "voice"
 CONF_INSTRUCTION = "instruction"
 
@@ -98,6 +99,7 @@ def api_base_url(region: str | None) -> str:
 
 MODELS_PATH = "/v1/models"
 CHAT_PATH = "/v1/chat/completions"
+CONVERSATIONS_PATH = "/v1/conversations"
 TRANSCRIPTIONS_PATH = "/v1/audio/transcriptions"
 SPEECH_PATH = "/v1/audio/speech"
 VOICES_PATH = "/v2/audio/voices"
