@@ -1,4 +1,4 @@
-"""Shared test fixtures for the Mistral AI integration tests."""
+"""Shared test fixtures for the Connector for Mistral AI integration tests."""
 
 from __future__ import annotations
 

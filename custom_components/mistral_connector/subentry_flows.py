@@ -1,4 +1,4 @@
-"""Config subentry flows for the Mistral AI integration.
+"""Config subentry flows for the Connector for Mistral AI integration.
 
 Each flow follows a two-step pattern: step one collects name and model,
 step two shows a capability-driven options form built from the selected

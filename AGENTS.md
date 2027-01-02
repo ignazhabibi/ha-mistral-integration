@@ -18,12 +18,11 @@ affect the solution.
   pipelines.
 - Integration code is in `custom_components/mistral_connector/`; tests are in
   `tests/`.
-- [PLAN.md](PLAN.md) is the binding concept document. It defines the
-  architecture (one config entry per Mistral account, four subentry types),
-  the capability-driven configuration sourced from `GET /v1/models`, the
-  error-handling taxonomy (section 5.5), and the quality-scale strategy.
-  Follow it; when architecture decisions change, update PLAN.md in the same
-  change.
+- The architecture decisions in this section are binding. When one of them
+  changes, update this file in the same change.
+- Quality-scale progress is tracked in
+  `custom_components/mistral_connector/quality_scale.yaml`. Aim to fulfill as
+  many rules as possible and update the file when a rule's status changes.
 - The `MistralClient` lives in `custom_components/mistral_connector/api.py` inside
   this repository and uses Home Assistant's shared aiohttp session. There are
   no runtime dependencies. If the client is later extracted into a separate
@@ -42,7 +41,8 @@ affect the solution.
   means "not applicable": hide the field and do not send the parameter.
 - Entity `unique_id` values derive from the config subentry ID, never from
   the model ID, so a model change keeps entity history.
-- Error handling follows the taxonomy in PLAN.md section 5.5: 401/403 map to
+- Error handling follows the taxonomy in
+  [CONTRIBUTING.md](CONTRIBUTING.md#error-handling): 401/403 map to
   `ConfigEntryAuthFailed` (setup) or a reauth prompt (runtime), 429 respects
   `Retry-After`, 5xx/timeout map to `ConfigEntryNotReady` (setup) or
   `HomeAssistantError` (runtime). Never log the API key, prompts, responses,
@@ -63,8 +63,9 @@ For Python implementation, test, or review work, read
 ## Local Quality Gate
 
 Before proposing a commit or push, run the complete quality gate. For
-development setup and commands, read the [Development](README.md#development)
-section in `README.md`.
+development setup and commands, read
+[Development Setup](CONTRIBUTING.md#development-setup) and
+[Quality Checks](CONTRIBUTING.md#quality-checks) in `CONTRIBUTING.md`.
 
 ## Git, Pull Requests, and Releases
 
@@ -110,8 +111,8 @@ fresh subagent session with no prior context:
 1. one session on GLM 5.3 (`zai-glm-5-3`, reasoning effort high)
 2. one session on Mistral Large 4 (`mistral-large-4-0`, reasoning effort high)
 
-Both review the PR diff against PLAN.md, this file and CONTRIBUTING.md and
-report findings with severity (critical/high/medium/low) back to the
+Both review the PR diff against this file and CONTRIBUTING.md and report
+findings with severity (critical/high/medium/low) back to the
 coordinating session. Review sessions are read-only: they never modify files
 and never comment on the PR directly. Address critical and high findings
 before merge; document accepted medium/low findings in the PR body.
@@ -122,15 +123,18 @@ do not require the dual review and may be merged directly once CI is green.
 ## Documentation Drift
 
 After changes to architecture, dependencies, setup, tests, CI, GitHub policy,
-or releases, check `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `PLAN.md`,
+or releases, check `README.md`, `CONTRIBUTING.md`, `AGENTS.md`,
 `pyproject.toml`, and relevant `.github/workflows/` files. Update affected
 documentation in the same change, or explicitly state that no update was
 needed.
+
+`README.md` is the guide for users of the integration. Keep development
+content in `CONTRIBUTING.md`.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues and specs live in this repository's GitHub Issues once the repository
-is published. Write GitHub issues, tickets, and specifications in English,
-even when the surrounding conversation is in another language.
+Issues and specs live in this repository's GitHub Issues. Write GitHub issues,
+tickets, and specifications in English, even when the surrounding conversation
+is in another language.

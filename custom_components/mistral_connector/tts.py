@@ -1,4 +1,4 @@
-"""Text-to-speech entity for the Mistral AI integration."""
+"""Text-to-speech entity for the Connector for Mistral AI integration."""
 
 from __future__ import annotations
 

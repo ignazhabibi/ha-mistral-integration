@@ -1,133 +1,202 @@
 # Connector for Mistral AI
 
-> [!NOTE]
-> Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.
+Use [Mistral AI](https://mistral.ai) models in Home Assistant: talk to your
+smart home through Assist, let automations generate text and data, and give
+your voice assistant a voice and ears.
 
 > [!NOTE]
-> **Status: in development.** The integration is functional (config flow,
-> conversation agents, AI tasks, TTS, and STT are implemented and tested).
-> It is still a young project — please report problems via the issue tracker.
-> Marketplace installs the latest [published release](https://github.com/ignazhabibi/ha-mistral-connector/releases/latest).
-> To install the current development version, see [Manual installation](#manual).
-
-This integration connects Home Assistant to the
-[Mistral AI API](https://docs.mistral.ai). It provides conversation agents for
-Assist, AI tasks for automations, text-to-speech, and speech-to-text — each as
-independently configurable instances under a single Mistral account.
-
-This is a community custom integration for Home Assistant. It is not
-affiliated with, maintained by, or supported by Home Assistant either.
+> This is a community project. It is not affiliated with, maintained by, or
+> supported by Mistral AI or Home Assistant.
 
 > [!CAUTION]
-> **Privacy and costs:** Text, audio, and images you send through this
-> integration are processed by the Mistral cloud API. API usage is billed by
-> Mistral according to your account's price list. Review the Mistral terms
-> before using the integration with sensitive data.
+> **Privacy and costs:** Everything you send through this integration is
+> processed in the Mistral cloud, and Mistral bills the usage to your account.
+> See [Privacy and costs](#privacy-and-costs).
 
-## Why this integration
+## What you can do with it
 
-- **One account, many instances:** A single config entry holds the API key.
-  Conversation agents, AI tasks, TTS voices, and STT engines are added as
-  config subentries, each with its own model, prompt, and parameters — so you
-  can run, for example, one Assist agent with tool access and another without,
-  or several TTS voices in parallel.
-- **Capability-driven configuration:** Model options are built at runtime from
-  the API's own `GET /v1/models` capability data. Reasoning-effort levels,
-  temperature support and voices are shown exactly as the selected model
-  supports them — with no per-model maintenance in the integration.
-  Audio language and format are not config fields: the TTS language
-  follows the configured voice, the STT language follows the pipeline,
-  and the TTS format is HA's per-call `preferred_format` option
-  (default mp3).
-- **Own lightweight client:** The API client uses Home Assistant's shared
-  aiohttp session and has no runtime dependencies.
-
-## Functionality
-
-| Platform | Functionality |
+| You add | You get |
 | --- | --- |
-| `conversation` | Conversation agents for Assist pipelines and `conversation.process`, with optional Home Assistant tool control (`CONTROL`), streaming responses, and thinking-content support |
-| `ai_task` | AI task entities for `ai_task.generate_data` and related actions, with structured output via JSON schema |
-| `tts` | Text-to-speech entities with per-instance model and voice, for Assist responses and `tts.speak`; language follows the voice, format is the per-call HA `preferred_format` option (default mp3) |
-| `stt` | Speech-to-text entities for Assist pipelines with per-instance model; the transcription language follows the pipeline |
+| **Conversation agent** | A chat and voice assistant for Assist that can answer questions and, if you allow it, control your home |
+| **AI task** | An entity your automations and scripts can ask to write text or return structured data |
+| **Text-to-speech** | A voice for Assist and for announcements on your media players |
+| **Speech-to-text** | Speech recognition for your Assist voice assistant |
 
-Realtime audio models are out of scope for the initial release.
+You enter your API key once and can then add as many of these as you like, each
+with its own model and settings. For example, you can run one agent that
+controls your home next to another that only chats, or use several voices.
 
-## Prerequisites
+## Requirements
 
-1. A [Mistral AI](https://console.mistral.ai) account with API access.
-2. An API key created in the Mistral console ("La Plateforme").
+- Home Assistant 2026.12 or newer
+- A Mistral AI account with API access and an API key from the
+  [Mistral console](https://console.mistral.ai)
+- An internet connection; there is no local fallback
 
 ## Installation
 
 ### Marketplace (recommended)
 
-1. In Home Assistant, go to **Settings › Marketplace › Add from link**.
+1. In Home Assistant, go to **Settings › Marketplace › Add from link**. If you
+   have not connected a GitHub account to the Marketplace yet, do that first;
+   it is required for adding repositories.
 2. Enter `https://github.com/ignazhabibi/ha-mistral-connector` and choose
    **Integration** as the repository type.
-3. Open the repository in Marketplace and select **Install**.
+3. Open the repository in the Marketplace and select **Install**.
+4. Restart Home Assistant.
 
 ### Manual
 
-Copy `custom_components/mistral_connector/` from this repository into the
-`custom_components/` directory of your Home Assistant configuration and
-restart Home Assistant.
+1. [Download this repository](https://github.com/ignazhabibi/ha-mistral-connector/archive/refs/heads/main.zip)
+   and unpack it.
+2. Copy the folder `custom_components/mistral_connector` into the
+   `custom_components` folder of your Home Assistant configuration. Create
+   that folder if it does not exist.
+3. Restart Home Assistant.
 
-## Configuration
+## Setup
 
-1. Go to **Settings › Devices & services › Add integration › Connector for Mistral AI**.
-2. Enter your API key and select the API region (global, EU, or US). The
-   connection is tested before the entry is created.
-3. Open the entry and add subentries via **Add entry** on the integration
-   card: a conversation agent, an AI task, a TTS engine, or an STT engine.
-   Each subentry asks only for the options its selected model actually
-   supports (for example temperature, reasoning effort, or voice).
-4. Use the entities:
-   - **Conversation agents** appear as selectable agents in Assist
-     pipelines and can be called via `conversation.process`.
-   - **AI task entities** can be used with `ai_task.generate_data`.
-   - **TTS entities** can be picked as the voice of an Assist pipeline or
-     used with `tts.speak`.
-   - **STT entities** can be picked as the speech-to-text engine of an
-     Assist pipeline.
+### 1. Connect your account
 
-Reauthentication happens at the account entry and keeps all subentries and
-their entities intact. The account entry can also be reconfigured (API key
-and region) from its three-dot menu.
+1. Go to **Settings › Devices & services › Add integration** and search for
+   **Connector for Mistral AI**.
+2. Enter your API key and choose an API region:
+   - **Global** is the default and a good choice for most users.
+   - **EU** and **US** process requests in that region. Mistral charges more
+     for these regions and offers only the models hosted there.
 
-## Data updates
+The connection is tested before the account is saved.
 
-This integration does not poll. Requests to the Mistral API happen on demand
-when Assist or an action calls an entity. The model list from
-`GET /v1/models` is cached with a time-to-live and refreshed on reload.
+### 2. Add what you need
+
+Open the integration and choose **Add conversation agent**, **Add AI task**,
+**Add text-to-speech**, or **Add speech-to-text**. Enter a name, pick a model,
+and adjust the options. You only see options the selected model supports.
+
+| Option | Available for | What it does |
+| --- | --- | --- |
+| System prompt | Conversation agent | Describes how the agent should behave and answer |
+| Temperature | Conversation agent, AI task | Lower values give more predictable answers, higher values more varied ones |
+| Max tokens | Conversation agent, AI task | Limits the length, and therefore the cost, of each response |
+| Reasoning effort | Conversation agent | How much the model thinks before it answers; more effort takes longer |
+| Home Assistant LLM API | Conversation agent | Lets the agent control your home; choose **None** for an agent that only chats |
+| Stream responses | Conversation agent | Shows the answer while it is being written |
+| Voice | Text-to-speech | The voice to use; the label shows its languages, for example "Lars (DE)" |
+| Style instruction | Text-to-speech | Describes how the voice should speak |
+
+Speech-to-text has no further options. It uses the language of your voice
+assistant.
+
+To change something later, open the integration and reconfigure the item you
+want to change. You can switch models without losing the entity or its history.
+
+### 3. Use it in Assist
+
+1. Go to **Settings › Voice assistants** and open or add an assistant.
+2. Select your new conversation agent, speech-to-text, and text-to-speech.
+3. If the agent should control your home, check which entities are exposed to
+   Assist. The agent can only see and control those.
+
+## Examples
+
+Replace the entity IDs with your own.
+
+### Write a morning announcement and read it aloud
+
+```yaml
+script:
+  morning_announcement:
+    sequence:
+      - action: ai_task.generate_data
+        data:
+          entity_id: ai_task.my_mistral_task
+          task_name: Morning announcement
+          instructions: >
+            Write a friendly good-morning message in two sentences.
+            The weather is {{ states('weather.home') }} and it is
+            {{ state_attr('weather.home', 'temperature') }} degrees outside.
+        response_variable: announcement
+      - action: tts.speak
+        target:
+          entity_id: tts.my_mistral_voice
+        data:
+          media_player_entity_id: media_player.kitchen
+          message: "{{ announcement.data }}"
+```
+
+### Get structured data for an automation
+
+```yaml
+- action: ai_task.generate_data
+  data:
+    entity_id: ai_task.my_mistral_task
+    task_name: Laundry advice
+    instructions: >
+      Should I dry my laundry outside? The weather is
+      {{ states('weather.home') }}.
+    structure:
+      dry_outside:
+        description: Whether the laundry should be dried outside
+        required: true
+        selector:
+          boolean:
+      reason:
+        description: A short explanation
+        selector:
+          text:
+  response_variable: advice
+```
+
+You can then use `{{ advice.data.dry_outside }}` in the following steps.
+
+## Privacy and costs
+
+- **What is sent:** your messages and prompts, voice recordings for
+  speech-to-text, and the text to be spoken for text-to-speech. An agent that
+  can control your home also sends information about the entities you exposed
+  to Assist.
+- **When it is sent:** only when Assist, an automation, or you use one of the
+  entities. Apart from that, the integration only retrieves the lists of
+  available models and voices.
+- **What it costs:** Mistral bills usage according to
+  [its price list](https://mistral.ai/pricing). Lower **Max tokens** to limit
+  the cost of a single response.
+
+Review Mistral's terms before you use the integration with sensitive data.
 
 ## Known limitations
 
-- Requires internet access and availability of the Mistral API; there is no
-  local fallback.
-- Available options depend on the models your API key can access and on the
-  capabilities Mistral reports for them.
-- API usage creates costs on your Mistral account; use the per-instance
-  `max_tokens` option of conversation agents and AI tasks as a cost control.
-- Realtime transcription and realtime TTS models are not supported.
-- Conversation agents control Home Assistant only when a Home Assistant LLM
-  API is selected in the subentry (the default); choosing "None" creates an
-  agent without tool access.
+- Which models you can choose depends on your Mistral account and region.
+- Images and other attachments are not supported in AI tasks.
+- Realtime speech models are not supported.
 
 ## Troubleshooting
 
 ### The API key is rejected
 
-Create a new key in the Mistral console and use the reauthentication flow on
-the existing entry — do not remove and re-add the integration.
+Create a new key in the Mistral console and enter it when Home Assistant asks
+you to reauthenticate. Do not delete the integration; your agents, tasks, and
+voices stay as they are. You can also change the key or region at any time by
+reconfiguring the account from its three-dot menu.
 
-### A configured model stopped working
+### A model is no longer available
 
-Mistral may deprecate or remove models. The integration raises a repair issue
-when a configured model is deprecated or no longer appears in the model list;
-follow the suggested replacement model and reconfigure the affected subentry.
+Mistral retires models from time to time. Home Assistant then shows a message
+under **Settings › Repairs**, with the successor if Mistral names one.
+Reconfigure the affected item and choose another model.
 
-### Enable debug logging
+### The agent does not control my devices
+
+Check that **Home Assistant LLM API** is not set to **None** for the agent and
+that the devices are exposed to Assist. If the option is missing, the selected
+model cannot control devices; choose a different one.
+
+### Report a problem
+
+Please [open an issue](https://github.com/ignazhabibi/ha-mistral-connector/issues)
+and describe what you did and what happened. Debug logs help to find the cause.
+To enable them, add this to your `configuration.yaml` and restart Home
+Assistant:
 
 ```yaml
 logger:
@@ -136,53 +205,23 @@ logger:
     custom_components.mistral_connector: debug
 ```
 
-Logs never contain the API key, prompts, responses, or audio content. Remove
-debug logging after collecting the relevant information, and never share logs
-that include account data.
+The integration does not log your API key, prompts, responses, or audio. Still,
+check logs for personal information before you share them, and remove these
+lines when you are done.
 
 ## Removing the integration
 
-Delete the entry under **Settings › Devices & services**; its subentries and
-entities are removed with it. To revoke access completely, delete or rotate
-the API key in the Mistral console.
+1. Delete the entry under **Settings › Devices & services**. This also removes
+   all of its agents, tasks, and voices.
+2. Uninstall the integration in the Marketplace, or delete the folder
+   `custom_components/mistral_connector` if you installed it manually.
+3. Restart Home Assistant.
+4. Delete the API key in the Mistral console if you no longer need it.
 
-## Development
+## Contributing
 
-### Development setup
-
-```bash
-python3.14 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install '.[dev]'
-pre-commit install --install-hooks
-```
-
-### Quality checks
-
-```bash
-python scripts/quality_check.py
-
-# Run the same gate manually through pre-commit.
-pre-commit run --all-files
-```
-
-The quality gate runs Ruff (lint + format), Pyright, and pytest with a
-coverage check: every integration module must exceed 95% line coverage, while
-`config_flow.py` must remain at 100%.
-
-The production integration is fully strictly typed: Pyright runs in strict
-mode for `custom_components/mistral_connector` and `scripts`, while tests remain in
-standard type-checking mode.
-
-CI additionally validates the integration with Home Assistant's `hassfest`
-and the Marketplace validation action (`hacs/action`).
-
-The binding concept, architecture decisions, and the quality-scale strategy
-live in [PLAN.md](PLAN.md). For Python and test standards, read
-[CONTRIBUTING.md](CONTRIBUTING.md). Automated coding agents must also follow
-[AGENTS.md](AGENTS.md).
+Want to help improve the integration? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License, see [LICENSE](LICENSE).

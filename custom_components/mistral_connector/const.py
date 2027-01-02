@@ -1,4 +1,4 @@
-"""Constants for the Mistral AI integration."""
+"""Constants for the Connector for Mistral AI integration."""
 
 DOMAIN = "mistral_connector"
 
