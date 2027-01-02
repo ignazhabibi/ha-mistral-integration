@@ -1,0 +1,220 @@
+# Internal quality-scale checklist for this custom integration.
+#
+# Home Assistant only scores the tier for core integrations; for custom
+# integrations this file is an internal self-commitment and checklist.
+# Tiers are cumulative: a tier requires all rules of that tier and below.
+# Status values: done / todo / exempt (with reason).
+# Rule names and tiers follow contributors.home-assistant.io (verified
+# 2027-01 against source/_docs/core/quality-scale in
+# home-assistant/contributors.home-assistant.io).
+#
+# Created in v1.19 (PR #16) — PLAN.md section 6 referenced this file
+# since v1.1, but it had never been committed (external review finding).
+
+rules:
+  # --- Bronze (20) ---
+  action-setup:
+    status: exempt
+    reason: >-
+      No own service actions; usage happens through the platform actions
+      conversation.process, ai_task.generate_data and tts.speak.
+  appropriate-polling:
+    status: exempt
+    reason: No polling; on-demand cloud requests only (iot_class cloud_polling
+      reflects the cloud backend, not a polling loop).
+  brands:
+    status: done
+    reason: >-
+      brand/ assets in correct dimensions (256/512 icon, 512x256 logo).
+      Deliberately neutral placeholder graphics (Mistral logo is
+      trademark-problematic); real assets tracked as an open point.
+  common-modules:
+    status: done
+    reason: Uses HA helper modules (helpers.llm, helpers.intent, entity
+      base classes, config entry helpers) instead of reimplementations.
+  config-flow:
+    status: done
+    reason: UI config flow with validation, reauth and reconfigure.
+  config-flow-test-coverage:
+    status: done
+    reason: config_flow.py at 100% coverage, enforced by the quality gate.
+  dependency-transparency:
+    status: done
+    reason: Zero external dependencies (requirements: []); shared aiohttp
+      session via async_get_clientsession.
+  docs-actions:
+    status: exempt
+    reason: No own actions (see action-setup).
+  docs-conditions:
+    status: exempt
+    reason: No own conditions.
+  docs-high-level-description:
+    status: done
+    reason: README describes the integration (custom equivalent of the
+      home-assistant.io docs page).
+  docs-installation-instructions:
+    status: done
+    reason: README documents HACS installation.
+  docs-removal-instructions:
+    status: done
+    reason: Removal via the standard HA UI flow; README covers setup.
+  docs-triggers:
+    status: exempt
+    reason: No own triggers.
+  entity-event-setup:
+    status: done
+    reason: Entities set up their listeners/fetches in
+      async_internal_added_to_hass (TTS voice list) and entity lifecycle.
+  entity-unique-id:
+    status: done
+    reason: unique_id derived from the subentry_id; model changes keep
+      entity history.
+  has-entity-name:
+    status: done
+    reason: _attr_has_entity_name = True on all entities.
+  runtime-data:
+    status: done
+    reason: Typed runtime_data (MistralConfigEntry = ConfigEntry[MistralClient]).
+  test-before-configure:
+    status: done
+    reason: API key and models are validated inside the config flow.
+  test-before-setup:
+    status: done
+    reason: Models are fetched during setup; failures abort setup cleanly.
+  unique-config-entry:
+    status: done
+    reason: Unique ID is the SHA-256 of the API key; duplicate entries
+      are rejected.
+
+  # --- Silver (10) ---
+  action-exceptions:
+    status: exempt
+    reason: No own service actions (see action-setup); platform actions
+      use HA's own exception handling.
+  config-entry-unloading:
+    status: done
+    reason: All platforms are unloaded on entry unload.
+  docs-configuration-parameters:
+    status: done
+    reason: README documents the configuration parameters (API key,
+      region, subentry options).
+  docs-installation-parameters:
+    status: done
+    reason: README documents installation parameters (HACS, API key).
+  entity-unavailable:
+    status: todo
+    reason: >-
+      Availability on API failure is not yet mapped to entity state;
+      failures currently surface as HomeAssistantError on the call.
+  integration-owner:
+    status: done
+    reason: manifest.json codeowners (@ignazhabibi).
+  log-when-unavailable:
+    status: todo
+    reason: Depends on entity-unavailable; warnings are logged for fetch
+      failures, but no availability state exists yet.
+  parallel-updates:
+    status: exempt
+    reason: >-
+      No polling and no high-frequency updates; entities only act on
+      explicit calls, so parallel update pressure does not apply.
+  reauthentication-flow:
+    status: done
+    reason: Reauth flow implemented and tested (401/403 at setup and
+      runtime).
+  test-coverage:
+    status: done
+    reason: >-
+      Quality gate enforces >95% per module and 100% for config_flow.py;
+      current total coverage ~99%.
+
+  # --- Gold (21) ---
+  devices:
+    status: exempt
+    reason: No physical devices; subentries model the configuration.
+  diagnostics:
+    status: done
+    reason: diagnostics.py with allowlist and redaction (key/prompt
+      redacted), tested.
+  discovery:
+    status: exempt
+    reason: Cloud API integration; no discovery protocol applies.
+  discovery-update-info:
+    status: exempt
+    reason: Cloud API integration; no discovery update info applies.
+  docs-data-update:
+    status: todo
+    reason: Gold docs package deferred; README covers the need initially.
+  docs-examples:
+    status: todo
+    reason: Gold docs package deferred.
+  docs-known-limitations:
+    status: todo
+    reason: Gold docs package deferred; known limitations are tracked in
+      PLAN.md open points.
+  docs-supported-devices:
+    status: exempt
+    reason: No physical devices.
+  docs-supported-functions:
+    status: todo
+    reason: Gold docs package deferred.
+  docs-troubleshooting:
+    status: todo
+    reason: Gold docs package deferred.
+  docs-use-cases:
+    status: todo
+    reason: Gold docs package deferred.
+  dynamic-devices:
+    status: exempt
+    reason: No dynamic devices; subentries are created via config flows.
+  entity-category:
+    status: todo
+    reason: Entities do not set _attr_entity_category yet; to be evaluated
+      per entity type.
+  entity-device-class:
+    status: exempt
+    reason: These entity types (conversation, tts, stt, ai_task) have no
+      device classes.
+  entity-disabled-by-default:
+    status: exempt
+    reason: Core functionality; entities must be enabled by default.
+  entity-translations:
+    status: todo
+    reason: >-
+      Entity names come from subentry titles, not from translation keys;
+      the translation mechanism for entity names is outstanding.
+  exception-translations:
+    status: todo
+    reason: >-
+      Runtime HomeAssistantError raises use plain English strings;
+      translation_key is used in config flow and repairs only.
+      Documented deviation (external review finding L3).
+  icon-translations:
+    status: todo
+    reason: icons.json does not exist yet; brand icons are present.
+  reconfiguration-flow:
+    status: done
+    reason: Reconfigure flows for the main entry and all subentry types.
+  repair-issues:
+    status: done
+    reason: repairs.py issues (model gone, model deprecated) with
+      translations, tested.
+  stale-devices:
+    status: exempt
+    reason: No physical devices.
+
+  # --- Platinum (3) ---
+  async-dependency:
+    status: done
+    reason: >-
+      Fully async aiohttp design; blocking file IO (vision attachments)
+      runs via async_add_executor_job.
+  inject-websession:
+    status: done
+    reason: Shared aiohttp session via async_get_clientsession(hass).
+  strict-typing:
+    status: done
+    reason: >-
+      Pyright strict for custom_components and scripts, enforced locally
+      and in CI; a small number of documented, justified
+      `# pyright: ignore[...]` comments at untyped HA helper corners.

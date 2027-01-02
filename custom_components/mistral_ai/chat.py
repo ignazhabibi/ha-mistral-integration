@@ -26,7 +26,7 @@ from .const import (
     CONF_REASONING_EFFORT,
     CONF_TEMPERATURE,
 )
-from .models import Model, capability_flag
+from .models import Model, capability_flag, reasoning_efforts
 
 
 def _user_message(
@@ -81,7 +81,28 @@ async def content_to_messages(
             messages.append(_user_message(item, vision, attachments))
         elif isinstance(item, AssistantContent):
             message: dict[str, Any] = {"role": "assistant"}
-            if item.content:
+            # Replay the thinking trace only to models that advertise
+            # reasoning; a subentry switched to a non-reasoning model must
+            # not receive ThinkChunks it may reject.
+            replay_thinking = bool(reasoning_efforts(model)) or capability_flag(
+                model, "reasoning"
+            )
+            if item.thinking_content and replay_thinking:
+                # Mistral's reasoning docs require replaying the full
+                # assistant message including the thinking trace in
+                # multi-turn conversations; stripping it degrades output
+                # quality and can provoke 400 errors. Exactly one leading
+                # ThinkChunk is sent, followed by the text block.
+                parts: list[dict[str, Any]] = [
+                    {
+                        "type": "thinking",
+                        "thinking": [{"type": "text", "text": item.thinking_content}],
+                    }
+                ]
+                if item.content:
+                    parts.append({"type": "text", "text": item.content})
+                message["content"] = parts
+            elif item.content:
                 message["content"] = item.content
             if item.tool_calls:
                 message["tool_calls"] = [
@@ -143,7 +164,9 @@ def build_chat_payload(
         "messages": messages,
     }
     if CONF_TEMPERATURE in data:
-        payload["temperature"] = data[CONF_TEMPERATURE]
+        # Clamp at send time: values stored before the slider was capped
+        # at 1.0 must not reach the API (400 risk).
+        payload["temperature"] = min(float(data[CONF_TEMPERATURE]), 1.0)
     if CONF_MAX_TOKENS in data:
         payload["max_tokens"] = data[CONF_MAX_TOKENS]
     if CONF_REASONING_EFFORT in data:
@@ -168,31 +191,74 @@ def extract_message(data: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], message)
 
 
-def extract_content_text(value: Any) -> str | None:
-    """Return the spoken text of a Mistral message content value.
+def _thinking_block_text(raw: Any) -> str:
+    """Extract the text of one thinking block.
+
+    Mistral delivers a thinking block as ``{"type": "thinking",
+    "thinking": [{"type": "text", "text": ...}]}``; defensively accept a
+    plain string or a list of plain strings as well.
+    """
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        # Defensive: a single text block without the list wrapper.
+        raw_dict = cast(dict[str, Any], raw)
+        text = raw_dict.get("text")
+        return text if isinstance(text, str) else ""
+    if not isinstance(raw, list):
+        return ""
+    parts: list[str] = []
+    for item in cast(list[Any], raw):
+        if isinstance(item, str):
+            parts.append(item)
+        elif isinstance(item, dict):
+            item_dict = cast(dict[str, Any], item)
+            text = item_dict.get("text")
+            if isinstance(text, str):
+                parts.append(text)
+    return "".join(parts)
+
+
+def extract_content_parts(value: Any) -> tuple[str | None, str | None]:
+    """Split a Mistral content value into (spoken text, thinking trace).
 
     Reasoning models return ``content`` as a list of typed blocks instead
     of a plain string: ``text`` blocks carry the answer, ``thinking``
-    blocks carry the reasoning trace. Only text blocks are spoken output;
-    thinking blocks must never leak into the response text, where they
-    would be rendered and read aloud as a Python repr. Plain string
-    content passes through unchanged.
+    blocks carry the reasoning trace. The text is the spoken output and
+    must never contain thinking (it would be rendered and read aloud as
+    a Python repr); the thinking trace is kept separately in HA's
+    ``thinking_content`` field and replayed in multi-turn conversations,
+    as the Mistral reasoning docs require. Plain string content passes
+    through as text with no thinking.
     """
     if isinstance(value, str):
-        return value or None
+        return (value or None, None)
     if not isinstance(value, list):
-        return None
-    parts: list[str] = []
+        return (None, None)
+    texts: list[str] = []
+    thoughts: list[str] = []
     for block in cast(list[Any], value):
         if not isinstance(block, dict):
             continue
         block_dict = cast(dict[str, Any], block)
-        if block_dict.get("type") != "text":
-            continue
-        text = block_dict.get("text")
-        if isinstance(text, str):
-            parts.append(text)
-    return "".join(parts) or None
+        block_type = block_dict.get("type")
+        if block_type == "text":
+            text = block_dict.get("text")
+            if isinstance(text, str):
+                texts.append(text)
+        elif block_type == "thinking":
+            thoughts.append(_thinking_block_text(block_dict.get("thinking")))
+    return ("".join(texts) or None, "".join(thoughts) or None)
+
+
+def extract_content_text(value: Any) -> str | None:
+    """Return only the spoken text of a Mistral content value.
+
+    Convenience wrapper around :func:`extract_content_parts` for callers
+    that must not see the thinking trace (for example structured AI-task
+    output).
+    """
+    return extract_content_parts(value)[0]
 
 
 def parse_tool_calls(message: dict[str, Any]) -> list[llm.ToolInput]:
