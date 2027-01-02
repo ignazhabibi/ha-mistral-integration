@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Any, Literal, cast
 
@@ -15,12 +16,13 @@ from homeassistant.components.conversation import (
     ConversationEntityFeature,
     ConversationInput,
     ConversationResult,
+    async_get_result_from_chat_log,
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import intent, llm
+from homeassistant.helpers import llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.ulid import ulid_now
 
@@ -31,8 +33,10 @@ from .chat import (
     content_to_messages,
     extract_content_parts,
     extract_message,
+    is_truncated,
     parse_tool_calls,
     tools_to_mistral,
+    truncated_error,
 )
 from .const import (
     CONF_MODEL,
@@ -44,6 +48,8 @@ from .const import (
     SUBENTRY_TYPE_CONVERSATION,
 )
 from .models import Model, get_model
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -74,7 +80,7 @@ class MistralConversationEntity(ConversationEntity):
         self._attr_name = subentry.title
         self._attr_supports_streaming = bool(subentry.data.get(CONF_STREAMING, True))
         self._model_id = str(subentry.data[CONF_MODEL])
-        # An empty value is the explicit opt-out from Home Assistant tools.
+        # An empty or missing selection opts out of Home Assistant tools.
         self._llm_hass_api = subentry.data.get(CONF_LLM_HASS_API) or None
         # Control of Home Assistant is only advertised when a LLM API is
         # configured; otherwise the agent must not claim tool support.
@@ -110,7 +116,7 @@ class MistralConversationEntity(ConversationEntity):
         await chat_log.async_provide_llm_data(
             user_input.as_llm_context(DOMAIN),
             user_llm_hass_api=self._llm_hass_api,
-            user_llm_prompt=str(self._subentry.data.get(CONF_PROMPT, DEFAULT_PROMPT)),
+            user_llm_prompt=str(self._subentry.data.get(CONF_PROMPT) or DEFAULT_PROMPT),
             user_extra_system_prompt=user_input.extra_system_prompt,
         )
         try:
@@ -124,12 +130,12 @@ class MistralConversationEntity(ConversationEntity):
             ) from err
         except MistralError as err:
             raise HomeAssistantError(f"Error talking to Mistral AI: {err}") from err
-        response = intent.IntentResponse(language=user_input.language)
-        response.async_set_speech(text)
-        return ConversationResult(
-            response=response,
-            conversation_id=user_input.conversation_id,
-        )
+        # The chat log supplies the conversation ID, which is new when the
+        # caller passed none, and whether the answer is a question that the
+        # voice satellite should keep listening for.
+        result = async_get_result_from_chat_log(user_input, chat_log)
+        result.response.async_set_speech(text)
+        return result
 
     async def _async_run_turns(
         self, user_input: ConversationInput, chat_log: ChatLog
@@ -181,13 +187,18 @@ class MistralConversationEntity(ConversationEntity):
         """Run one non-streaming round; return True when tools were called."""
         data = await self._client.async_chat_completions(payload)
         message = extract_message(data)
+        text, thinking = extract_content_parts(message.get("content"))
+        if is_truncated(data):
+            _handle_truncation(
+                has_text=text is not None,
+                has_tool_calls=bool(message.get("tool_calls")),
+            )
         tool_calls = parse_tool_calls(message)
         if tool_calls and chat_log.llm_api is None:
             raise HomeAssistantError(
                 "The model requested tool calls, but no Home Assistant LLM API "
                 "is configured for this agent"
             )
-        text, thinking = extract_content_parts(message.get("content"))
         content = AssistantContent(
             agent_id=agent_id,
             content=text,
@@ -233,20 +244,49 @@ class MistralConversationEntity(ConversationEntity):
 
         Tool call fragments are accumulated per index and emitted as one
         complete tool call list when the finish reason signals completion.
+        The first delta carries the assistant role, without which Home
+        Assistant does not forward the text to a streaming speech engine.
         """
         pending: dict[int, dict[str, str]] = {}
+        role_sent = False
+        has_text = False
+        truncated = False
         async for chunk in stream:
             choices = chunk.get("choices")
             if not isinstance(choices, list) or not choices:
                 continue
+            truncated = truncated or is_truncated(chunk)
             first = cast(list[Any], choices)[0]
             if out := _choice_delta(first, pending):
+                if not role_sent:
+                    role_sent = True
+                    yield {"role": "assistant"}
+                has_text = has_text or bool(out.get("content"))
                 yield out
+        if truncated:
+            _handle_truncation(has_text=has_text, has_tool_calls=bool(pending))
         # Defensive flush: if the stream ends without a tool_calls finish
         # reason, emit the accumulated tool calls anyway instead of
         # silently dropping them.
         if pending:
+            if not role_sent:
+                yield {"role": "assistant"}
             yield {"tool_calls": [_build_tool_input(acc) for acc in pending.values()]}
+
+
+def _handle_truncation(*, has_text: bool, has_tool_calls: bool) -> None:
+    """Handle an answer that ended at the token limit.
+
+    Partial text is still useful to the user and is kept.
+
+    Raises:
+        HomeAssistantError: If there is no text, or a tool call is incomplete.
+    """
+    if has_tool_calls or not has_text:
+        raise truncated_error()
+    _LOGGER.warning(
+        "The answer was cut off because it reached the maximum response tokens"
+    )
 
 
 def _text_or_none(value: Any) -> str | None:

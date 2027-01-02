@@ -14,6 +14,7 @@ from typing import Any, cast
 import probatio as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
+    ConfigEntryState,
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
@@ -90,6 +91,9 @@ class MistralSubentryFlow(ConfigSubentryFlow):
 
     async def _async_ensure_models(self) -> SubentryFlowResult | None:
         """Ensure the model cache is filled; abort with an error on failure."""
+        if self.entry.state is not ConfigEntryState.LOADED:
+            # Without a loaded entry there is no client to query.
+            return self.async_abort(reason="entry_not_loaded")
         try:
             await self.client.async_get_models()
         except HomeAssistantError:
@@ -143,6 +147,18 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             return suggested[key]
         return default
 
+    def _clearable(
+        self, key: str, suggested: Mapping[str, Any] | None, initial: Any
+    ) -> vol.Optional:
+        """Return an optional field marker that the user can leave empty.
+
+        The value is a suggestion instead of a default, because a default
+        would restore the previous value when the user clears the field. The
+        initial value is only suggested for new subentries.
+        """
+        value = initial if suggested is None else suggested.get(key)
+        return vol.Optional(key, description={"suggested_value": value})
+
     def _select_field(
         self,
         key: str,
@@ -160,6 +176,7 @@ class MistralSubentryFlow(ConfigSubentryFlow):
                 selector.SelectSelectorConfig(
                     options=_select_options(values),
                     mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key=key,
                 )
             )
         }
@@ -282,13 +299,10 @@ def _temperature_field(
     }
 
 
-def _max_tokens_field(suggested: Mapping[str, Any] | None) -> dict[Any, Any]:
-    """Build the max tokens field."""
-    default: Any = DEFAULT_MAX_TOKENS
-    if suggested is not None and CONF_MAX_TOKENS in suggested:
-        default = suggested[CONF_MAX_TOKENS]
+def _max_tokens_field(marker: vol.Optional) -> dict[Any, Any]:
+    """Build the max tokens field for a field marker."""
     return {
-        vol.Optional(CONF_MAX_TOKENS, default=default): selector.NumberSelector(  # pyright: ignore[reportUnknownMemberType]
+        marker: selector.NumberSelector(  # pyright: ignore[reportUnknownMemberType]
             selector.NumberSelectorConfig(
                 min=1, max=256000, mode=selector.NumberSelectorMode.BOX
             )
@@ -307,39 +321,47 @@ class ConversationSubentryFlow(MistralSubentryFlow):
     ) -> vol.Schema:
         """Build the conversation options schema from model capabilities."""
         schema: dict[Any, Any] = {
-            vol.Optional(
-                CONF_PROMPT,
-                default=self._suggested(CONF_PROMPT, suggested, DEFAULT_PROMPT),
+            self._clearable(
+                CONF_PROMPT, suggested, DEFAULT_PROMPT
             ): selector.TextSelector(  # pyright: ignore[reportUnknownMemberType]
                 selector.TextSelectorConfig(multiline=True)
             ),
             **_temperature_field(model, suggested),
-            **_max_tokens_field(suggested),
+            **_max_tokens_field(
+                self._clearable(CONF_MAX_TOKENS, suggested, DEFAULT_MAX_TOKENS)
+            ),
         }
         efforts = reasoning_efforts(model)
         if efforts:
             schema.update(self._select_field(CONF_REASONING_EFFORT, efforts, suggested))
         if capability_flag(model, "function_calling"):
             # Tool control is only possible when the model supports function
-            # calling; the empty value opts out of Home Assistant tools.
+            # calling; an empty selection opts out of Home Assistant tools.
+            # The field has a suggested value instead of a default, because a
+            # default would silently restore the tools after deselecting them.
             api_options: list[SelectOptionDict] = [
-                {"value": "", "label": "None (no Home Assistant tools)"},
-                *[
-                    {"value": api.id, "label": api.name}
-                    for api in llm.async_get_apis(self.hass)
-                ],
+                {"value": api.id, "label": api.name}
+                for api in llm.async_get_apis(self.hass)
             ]
-            default_api = self._suggested(
-                CONF_LLM_HASS_API, suggested, llm.LLM_API_ASSIST
-            )
-            if default_api not in {option["value"] for option in api_options}:
-                default_api = ""
-            schema[vol.Optional(CONF_LLM_HASS_API, default=default_api)] = (
-                selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
-                    selector.SelectSelectorConfig(
-                        options=api_options,
-                        mode=selector.SelectSelectorMode.DROPDOWN,
-                    )
+            selected = self._suggested(CONF_LLM_HASS_API, suggested, llm.LLM_API_ASSIST)
+            if isinstance(selected, str):
+                # Subentries created before the multiple selection hold one ID.
+                selected = [selected]
+            available = {option["value"] for option in api_options}
+            schema[
+                vol.Optional(
+                    CONF_LLM_HASS_API,
+                    description={
+                        "suggested_value": [
+                            api_id for api_id in selected if api_id in available
+                        ]
+                    },
+                )
+            ] = selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType]
+                selector.SelectSelectorConfig(
+                    options=api_options,
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
                 )
             )
         schema[
@@ -364,7 +386,9 @@ class AITaskSubentryFlow(MistralSubentryFlow):
         return vol.Schema(
             {
                 **_temperature_field(model, suggested),
-                **_max_tokens_field(suggested),
+                **_max_tokens_field(
+                    self._clearable(CONF_MAX_TOKENS, suggested, DEFAULT_MAX_TOKENS)
+                ),
             }
         )
 
@@ -422,12 +446,8 @@ class TTSSubentryFlow(MistralSubentryFlow):
                 )
             ] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
         if tts_supports_instruction(model):
-            schema[
-                vol.Optional(
-                    CONF_INSTRUCTION,
-                    default=self._suggested(CONF_INSTRUCTION, suggested, ""),
-                )
-            ] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
+            instruction = self._clearable(CONF_INSTRUCTION, suggested, "")
+            schema[instruction] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
         return vol.Schema(schema)
 
 

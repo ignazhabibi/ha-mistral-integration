@@ -64,7 +64,8 @@ pre-commit run --all-files
 | --- | --- | --- |
 | 401/403 | `ConfigEntryAuthFailed`, which starts reauthentication | Start reauthentication and raise `HomeAssistantError` |
 | 429 | `ConfigEntryNotReady` with the `Retry-After` hint | `MistralRateLimitError` carrying `Retry-After`; not retried by the client |
-| 5xx, timeout, or network failure | `ConfigEntryNotReady`, without retries | `HomeAssistantError` after a limited number of retries with backoff; streaming requests are not retried |
+| 5xx, timeout, or network failure | `ConfigEntryNotReady`, without retries | `HomeAssistantError` after a limited number of retries with backoff; streaming requests and a `POST` that timed out after connecting are not retried |
+| Answer cut off at the token limit | Not applicable | Conversation agents keep partial text and log a warning; AI tasks, incomplete tool calls, and answers without text raise `HomeAssistantError` |
 | Other 4xx | `ConfigEntryNotReady` | `HomeAssistantError` |
 | Cancelled stream | Not applicable | Close the SSE connection and propagate the cancellation without logging an error |
 
@@ -74,6 +75,18 @@ pre-commit run --all-files
   other 4xx errors may include the API's own `message` field, truncated and
   with the API key scrubbed.
 - Diagnostics use an allowlist and redact secrets.
+
+## Translations
+
+- Home Assistant loads the UI texts from `translations/en.json` and
+  `translations/de.json`. Change both files and `strings.json` together; the
+  tests compare their keys and placeholders.
+- `[%key:...%]` references work only in `strings.json`. Write the texts out in
+  full in the translation files.
+- Give every form field a help text under `data_description`, and pass URLs as
+  placeholders instead of writing them into the texts.
+- In German, address the user with "du" and use the terms of the Home
+  Assistant frontend, for example "Konversationsagent" and "KI-Tools".
 
 ## Documentation and Comments
 

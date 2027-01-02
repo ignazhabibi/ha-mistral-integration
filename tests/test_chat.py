@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,7 @@ from custom_components.mistral_connector.chat import (
     extract_content_parts,
     extract_content_text,
     extract_message,
+    is_truncated,
     parse_tool_calls,
     tools_to_mistral,
 )
@@ -69,7 +72,7 @@ async def test_content_to_messages_roles(hass) -> None:
         {
             "role": "tool",
             "tool_call_id": "call-1",
-            "content": '{"state": "on"}',
+            "content": '{"state":"on"}',
         },
     ]
 
@@ -97,7 +100,7 @@ async def test_content_to_messages_assistant_tool_calls(hass) -> None:
     assert messages[0]["role"] == "assistant"
     assert messages[0]["tool_calls"][0]["id"] == "call-1"
     assert messages[0]["tool_calls"][0]["function"]["name"] == "HassTurnOn"
-    assert messages[0]["tool_calls"][0]["function"]["arguments"] == '{"name": "light"}'
+    assert messages[0]["tool_calls"][0]["function"]["arguments"] == '{"name":"light"}'
 
 
 async def test_content_to_messages_with_vision_attachment(hass, tmp_path: Path) -> None:
@@ -501,3 +504,49 @@ async def test_content_to_messages_skips_thinking_for_non_reasoning_model(
 
     # Assert: plain text only, no ThinkChunk
     assert messages == [{"role": "assistant", "content": "Hello"}]
+
+
+async def test_content_to_messages_serializes_dates(hass) -> None:
+    """Tool results may contain values that plain JSON cannot represent."""
+    # Arrange: Home Assistant passes such values on despite the JSON type
+    data: dict[str, Any] = {"start": datetime(2027, 1, 2, 8, 30, tzinfo=UTC)}
+    content = [
+        ToolResultContent(
+            agent_id="agent",
+            tool_call_id="call-1",
+            tool_name="GetEvents",
+            result=llm.ToolResult(data=data),
+        )
+    ]
+
+    # Act
+    messages = await content_to_messages(hass, content, TEXT_MODEL)
+
+    # Assert
+    assert json.loads(messages[0]["content"]) == {"start": "2027-01-02T08:30:00+00:00"}
+
+
+def test_build_chat_payload_sends_integer_max_tokens() -> None:
+    """The float of a number selector is sent as an integer."""
+    # Act
+    payload = build_chat_payload({CONF_MODEL: "m", CONF_MAX_TOKENS: 77.0}, [])
+
+    # Assert
+    assert isinstance(payload["max_tokens"], int)
+    assert payload["max_tokens"] == 77
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"choices": [{"finish_reason": "length"}]}, True),
+        ({"choices": [{"finish_reason": "model_length"}]}, True),
+        ({"choices": [{"finish_reason": "stop"}]}, False),
+        ({"choices": ["not-a-dict"]}, False),
+        ({"choices": []}, False),
+        ({}, False),
+    ],
+)
+def test_is_truncated(data: dict[str, Any], expected: bool) -> None:
+    """Only the finish reasons of a token limit count as truncated."""
+    assert is_truncated(data) is expected

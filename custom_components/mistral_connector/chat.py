@@ -18,6 +18,7 @@ from homeassistant.components.conversation import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from homeassistant.helpers.json import json_dumps
 from homeassistant.util.ulid import ulid_now
 
 from .const import (
@@ -27,6 +28,9 @@ from .const import (
     CONF_TEMPERATURE,
 )
 from .models import Model, capability_flag, reasoning_efforts
+
+# Finish reasons of an answer that ended at a token limit.
+_TRUNCATED_FINISH_REASONS = frozenset({"length", "model_length"})
 
 
 def _user_message(
@@ -111,7 +115,7 @@ async def content_to_messages(
                         "type": "function",
                         "function": {
                             "name": call.tool_name,
-                            "arguments": json.dumps(call.tool_args),
+                            "arguments": json_dumps(call.tool_args),
                         },
                     }
                     for call in item.tool_calls
@@ -123,7 +127,7 @@ async def content_to_messages(
                 {
                     "role": "tool",
                     "tool_call_id": item.tool_call_id,
-                    "content": json.dumps(item.result.data),
+                    "content": json_dumps(item.result.data),
                 }
             )
     return messages
@@ -168,7 +172,8 @@ def build_chat_payload(
         # at 1.0 must not reach the API (400 risk).
         payload["temperature"] = min(float(data[CONF_TEMPERATURE]), 1.0)
     if CONF_MAX_TOKENS in data:
-        payload["max_tokens"] = data[CONF_MAX_TOKENS]
+        # Number selectors store floats, but the API expects an integer.
+        payload["max_tokens"] = int(data[CONF_MAX_TOKENS])
     if CONF_REASONING_EFFORT in data:
         payload["reasoning_effort"] = data[CONF_REASONING_EFFORT]
     if tools:
@@ -189,6 +194,25 @@ def extract_message(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(message, dict):
         raise HomeAssistantError("Unexpected chat completion response structure")
     return cast(dict[str, Any], message)
+
+
+def is_truncated(data: dict[str, Any]) -> bool:
+    """Return whether a response or stream chunk ended at a token limit."""
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return False
+    first = cast(list[Any], choices)[0]
+    if not isinstance(first, dict):
+        return False
+    return cast(dict[str, Any], first).get("finish_reason") in _TRUNCATED_FINISH_REASONS
+
+
+def truncated_error() -> HomeAssistantError:
+    """Return the error for an answer that is unusable because of its length."""
+    return HomeAssistantError(
+        "The model reached the maximum response tokens before completing the "
+        "answer; increase the limit or lower the reasoning effort"
+    )
 
 
 def _thinking_block_text(raw: Any) -> str:

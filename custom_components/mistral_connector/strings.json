@@ -3,26 +3,38 @@
     "step": {
       "user": {
         "title": "Connect to Mistral AI",
-        "description": "Enter your Mistral AI API key. You can create one in the Mistral console.",
+        "description": "Enter your Mistral AI API key. You can create one in the [Mistral console]({console_url}).",
         "data": {
           "api_key": "API key",
           "api_region": "API region"
+        },
+        "data_description": {
+          "api_key": "Your Mistral AI API key. Home Assistant stores it and sends it only to Mistral AI.",
+          "api_region": "**Global** is right for most users. **EU** and **US** process requests in that region, but cost more and offer only the models hosted there."
         }
       },
       "reauth_confirm": {
         "title": "Reauthenticate Mistral AI",
-        "description": "The API key was rejected. Enter a new API key.",
+        "description": "Mistral AI rejected the API key. Enter a new one from the [Mistral console]({console_url}).",
         "data": {
           "api_key": "[%key:component::mistral_connector::config::step::user::data::api_key%]",
           "api_region": "[%key:component::mistral_connector::config::step::user::data::api_region%]"
+        },
+        "data_description": {
+          "api_key": "[%key:component::mistral_connector::config::step::user::data_description::api_key%]",
+          "api_region": "[%key:component::mistral_connector::config::step::user::data_description::api_region%]"
         }
       },
       "reconfigure": {
         "title": "Change Mistral AI connection",
-        "description": "Enter a new API key or choose a different API region.",
+        "description": "Enter the API key and choose the API region to use from now on.",
         "data": {
           "api_key": "[%key:component::mistral_connector::config::step::user::data::api_key%]",
           "api_region": "[%key:component::mistral_connector::config::step::user::data::api_region%]"
+        },
+        "data_description": {
+          "api_key": "[%key:component::mistral_connector::config::step::user::data_description::api_key%]",
+          "api_region": "[%key:component::mistral_connector::config::step::user::data_description::api_region%]"
         }
       }
     },
@@ -50,6 +62,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the chat models available to your account."
           }
         },
         "reconfigure": {
@@ -57,17 +73,29 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the chat models available to your account."
           }
         },
         "options": {
           "title": "Conversation options",
           "data": {
-            "prompt": "System prompt",
+            "prompt": "Instructions",
             "temperature": "Temperature",
-            "max_tokens": "Max tokens",
+            "max_tokens": "Maximum response tokens",
             "reasoning_effort": "Reasoning effort",
-            "llm_hass_api": "Home Assistant LLM API",
+            "llm_hass_api": "AI tools",
             "streaming": "Stream responses"
+          },
+          "data_description": {
+            "prompt": "Tell the agent how to behave and answer. This can be a template. Leave it empty to use the default instructions.",
+            "temperature": "Lower values give more predictable answers, higher values more varied ones.",
+            "max_tokens": "Limits the length, and therefore the cost, of each response. If the value is too low, answers are cut off. Leave it empty for no limit.",
+            "reasoning_effort": "How much the model thinks before it answers. More effort takes longer, which is noticeable in voice control.",
+            "llm_hass_api": "What the agent may access. **Device control** only accesses the entities you expose to voice assistants. Select nothing for an agent that only chats.",
+            "streaming": "Shows the answer while it is being written instead of waiting for the complete text."
           }
         }
       },
@@ -75,6 +103,7 @@
         "already_configured": "A conversation agent with this name already exists"
       },
       "abort": {
+        "entry_not_loaded": "The Mistral AI account is not connected. Check the integration and try again.",
         "model_not_found": "The selected model is no longer available",
         "cannot_connect": "Cannot connect to the Mistral API",
         "reconfigure_successful": "Reconfiguration successful"
@@ -92,6 +121,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the chat models available to your account."
           }
         },
         "reconfigure": {
@@ -99,13 +132,21 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the chat models available to your account."
           }
         },
         "options": {
           "title": "AI task options",
           "data": {
             "temperature": "Temperature",
-            "max_tokens": "Max tokens"
+            "max_tokens": "Maximum response tokens"
+          },
+          "data_description": {
+            "temperature": "Lower values give more predictable answers, higher values more varied ones. Use low values for structured data.",
+            "max_tokens": "Limits the length, and therefore the cost, of each response. If the value is too low, the task fails. Leave it empty for no limit."
           }
         }
       },
@@ -113,6 +154,7 @@
         "already_configured": "An AI task with this name already exists"
       },
       "abort": {
+        "entry_not_loaded": "The Mistral AI account is not connected. Check the integration and try again.",
         "model_not_found": "The selected model is no longer available",
         "cannot_connect": "Cannot connect to the Mistral API",
         "reconfigure_successful": "Reconfiguration successful"
@@ -130,6 +172,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the speech models available to your account."
           }
         },
         "reconfigure": {
@@ -137,6 +183,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the speech models available to your account."
           }
         },
         "options": {
@@ -144,6 +194,10 @@
           "data": {
             "voice": "Voice",
             "instruction": "Style instruction"
+          },
+          "data_description": {
+            "voice": "The languages of a voice are shown in brackets. Choose one that matches the language of your voice assistant.",
+            "instruction": "Describe how the voice should speak, for example calm and friendly."
           }
         }
       },
@@ -152,6 +206,7 @@
         "voice_required": "Please choose or enter a voice; speech synthesis requires a voice ID"
       },
       "abort": {
+        "entry_not_loaded": "The Mistral AI account is not connected. Check the integration and try again.",
         "model_not_found": "The selected model is no longer available",
         "cannot_connect": "Cannot connect to the Mistral API",
         "reconfigure_successful": "Reconfiguration successful"
@@ -169,6 +224,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the transcription models available to your account. The language follows your voice assistant."
           }
         },
         "reconfigure": {
@@ -176,6 +235,10 @@
           "data": {
             "name": "Name",
             "model": "Model"
+          },
+          "data_description": {
+            "name": "The name of the entity in Home Assistant.",
+            "model": "The list shows the transcription models available to your account. The language follows your voice assistant."
           }
         }
       },
@@ -183,6 +246,7 @@
         "already_configured": "A speech-to-text configuration with this name already exists"
       },
       "abort": {
+        "entry_not_loaded": "The Mistral AI account is not connected. Check the integration and try again.",
         "model_not_found": "The selected model is no longer available",
         "cannot_connect": "Cannot connect to the Mistral API",
         "reconfigure_successful": "Reconfiguration successful"
@@ -192,15 +256,15 @@
   "issues": {
     "model_gone": {
       "title": "Model no longer available: {name}",
-      "description": "The model {model} configured for \"{name}\" is no longer offered by the Mistral API. Edit the subentry and choose an available model."
+      "description": "The model {model} configured for \"{name}\" is no longer offered by the Mistral API. Open the integration, reconfigure \"{name}\" and choose an available model."
     },
     "model_deprecated": {
       "title": "Model deprecated: {name}",
-      "description": "The model {model} configured for \"{name}\" is deprecated. Edit the subentry and choose a newer model."
+      "description": "The model {model} configured for \"{name}\" is deprecated. Open the integration, reconfigure \"{name}\" and choose a newer model."
     },
     "model_deprecated_replacement": {
       "title": "Model deprecated: {name}",
-      "description": "The model {model} configured for \"{name}\" is deprecated. Successor model: {replacement}. Edit the subentry and choose a newer model."
+      "description": "The model {model} configured for \"{name}\" is deprecated. Its successor is {replacement}. Open the integration, reconfigure \"{name}\" and choose a newer model."
     }
   },
   "selector": {
@@ -209,6 +273,17 @@
         "global": "Global",
         "eu": "EU (eu.mistral.ai)",
         "us": "US (us.mistral.ai)"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "none": "None",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "max": "Maximum"
       }
     }
   }

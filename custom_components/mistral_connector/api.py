@@ -22,6 +22,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     CHAT_PATH,
+    CHAT_TIMEOUT,
+    CONNECT_TIMEOUT,
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT,
     MODELS_CACHE_TTL,
@@ -208,7 +210,13 @@ class MistralClient:
             ) from err
 
     async def _request(
-        self, method: str, path: str, *, setup: bool = False, **kwargs: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        setup: bool = False,
+        timeout: aiohttp.ClientTimeout | None = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Perform a JSON request and translate failures into typed errors.
 
@@ -216,8 +224,9 @@ class MistralClient:
         Home Assistant's reauth flow. Rate limits are not retried here; the
         caller respects Retry-After. Server and connection errors are
         retried with exponential backoff at runtime, but never during setup.
-        Retries apply to all methods; for non-idempotent POSTs a lost
-        response can duplicate the request.
+        A POST that timed out after connecting is not retried: the API may
+        still be processing it, and a repetition would be billed again. Other
+        retried POSTs can still duplicate a request whose response was lost.
         """
         url = f"{self._base_url}{path}"
         headers = {"Authorization": f"Bearer {self._api_key}"}
@@ -225,7 +234,11 @@ class MistralClient:
         for attempt in range(attempts):
             try:
                 async with self._session.request(
-                    method, url, headers=headers, timeout=self._timeout, **kwargs
+                    method,
+                    url,
+                    headers=headers,
+                    timeout=timeout or self._timeout,
+                    **kwargs,
                 ) as resp:
                     return await self._handle_response(resp, setup=setup)
             except MistralAuthError, MistralRateLimitError, ConfigEntryNotReady:
@@ -237,6 +250,15 @@ class MistralClient:
                 if setup:
                     raise ConfigEntryNotReady(
                         f"Error connecting to the Mistral API: {err}"
+                    ) from err
+                in_progress = (
+                    method == "POST"
+                    and isinstance(err, TimeoutError)
+                    and not isinstance(err, aiohttp.ConnectionTimeoutError)
+                )
+                if in_progress:
+                    raise MistralConnectionError(
+                        "The Mistral API did not answer in time"
                     ) from err
                 if attempt == attempts - 1:
                     raise MistralConnectionError(
@@ -285,7 +307,13 @@ class MistralClient:
         self, payload: dict[str, Any], *, setup: bool = False
     ) -> dict[str, Any]:
         """Create a non-streaming chat completion."""
-        return await self._request("POST", CHAT_PATH, json=payload, setup=setup)
+        return await self._request(
+            "POST",
+            CHAT_PATH,
+            json=payload,
+            setup=setup,
+            timeout=aiohttp.ClientTimeout(total=CHAT_TIMEOUT, connect=CONNECT_TIMEOUT),
+        )
 
     async def async_stream_chat_completions(
         self, payload: dict[str, Any]
