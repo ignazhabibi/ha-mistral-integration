@@ -168,6 +168,33 @@ def extract_message(data: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], message)
 
 
+def extract_content_text(value: Any) -> str | None:
+    """Return the spoken text of a Mistral message content value.
+
+    Reasoning models return ``content`` as a list of typed blocks instead
+    of a plain string: ``text`` blocks carry the answer, ``thinking``
+    blocks carry the reasoning trace. Only text blocks are spoken output;
+    thinking blocks must never leak into the response text, where they
+    would be rendered and read aloud as a Python repr. Plain string
+    content passes through unchanged.
+    """
+    if isinstance(value, str):
+        return value or None
+    if not isinstance(value, list):
+        return None
+    parts: list[str] = []
+    for block in cast(list[Any], value):
+        if not isinstance(block, dict):
+            continue
+        block_dict = cast(dict[str, Any], block)
+        if block_dict.get("type") != "text":
+            continue
+        text = block_dict.get("text")
+        if isinstance(text, str):
+            parts.append(text)
+    return "".join(parts) or None
+
+
 def parse_tool_calls(message: dict[str, Any]) -> list[llm.ToolInput]:
     """Parse Mistral tool calls from an assistant message into ToolInputs."""
     tool_calls: list[llm.ToolInput] = []

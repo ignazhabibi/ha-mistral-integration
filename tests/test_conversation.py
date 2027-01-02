@@ -165,6 +165,76 @@ async def test_handle_message_streaming(
     assert result.response.speech["plain"]["speech"] == "Hello there"
 
 
+async def test_handle_message_non_streaming_content_blocks(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Block-list content yields only its text blocks as speech."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: False})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(
+        CHAT_URL,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": [
+                                    {"type": "text", "text": "I need to respond"}
+                                ],
+                            },
+                            {"type": "text", "text": "Hallo! Mir geht's gut."},
+                        ],
+                    }
+                }
+            ]
+        },
+    )
+
+    # Act
+    result = await entity.internal_async_process(_user_input())
+
+    # Assert: no thinking repr in the spoken answer
+    assert result.response.speech["plain"]["speech"] == "Hallo! Mir geht's gut."
+
+
+async def test_handle_message_streaming_content_blocks(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Streaming deltas with block-list content never leak thinking reprs."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: True})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    blocks = [
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "I need to respond"}],
+        },
+        {"type": "text", "text": "Hallo! Mir"},
+    ]
+    followup = json.dumps({"choices": [{"delta": {"content": " geht's gut"}}]})
+    sse = (
+        f"data: {json.dumps({'choices': [{'delta': {'content': blocks}}]})}\n\n"
+        f"data: {followup}\n\n"
+        'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    aioclient_mock.post(CHAT_URL, text=sse)
+
+    # Act
+    result = await entity.internal_async_process(_user_input())
+
+    # Assert
+    speech = result.response.speech["plain"]["speech"]
+    assert speech == "Hallo! Mir geht's gut"
+    assert "thinking" not in speech
+
+
 async def test_handle_message_tool_call_loop(
     hass, aioclient_mock, models_response: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

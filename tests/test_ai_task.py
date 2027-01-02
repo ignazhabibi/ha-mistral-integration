@@ -121,6 +121,42 @@ async def test_generate_data_plain_text(
     assert "response_format" not in data
 
 
+async def test_generate_data_content_blocks(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Block-list content is reduced to its text blocks for the result."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.post(
+        CHAT_URL,
+        json={
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "thinking",
+                                "thinking": [{"type": "text", "text": "Let me think"}],
+                            },
+                            {"type": "text", "text": "free text"},
+                        ],
+                    }
+                }
+            ]
+        },
+    )
+    task = GenDataTask(name="test", instructions="Generate data")
+
+    # Act
+    result = await entity._async_generate_data(task, _chat_log(hass))
+
+    # Assert
+    assert result.data == "free text"
+
+
 async def test_generate_data_with_structure(
     hass, aioclient_mock, models_response: dict
 ) -> None:

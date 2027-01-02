@@ -18,7 +18,6 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.mistral_ai.const import (
     CONF_API_REGION,
     CONF_MODEL,
-    CONF_RESPONSE_FORMAT,
     CONF_VOICE,
     DOMAIN,
     SUBENTRY_TYPE_TTS,
@@ -86,7 +85,6 @@ async def test_tts_entity_created(hass, aioclient_mock, models_response: dict) -
         {
             CONF_MODEL: "voxtral-mini-tts-3-1",
             CONF_VOICE: "voice-1",
-            CONF_RESPONSE_FORMAT: "mp3",
         }
     )
     await _setup(hass, aioclient_mock, models_response, entry)
@@ -112,6 +110,112 @@ async def test_supported_languages_from_model(
     # Act & Assert
     assert "de" in entity.supported_languages
     assert "en" in entity.supported_languages
+
+
+async def test_supported_languages_follow_voice(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """The entity languages follow the configured voice's metadata."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "voice-1", "name": "Jonas", "languages": ["de-DE"]}]},
+    )
+    await entity._async_load_voices()
+
+    # Act & Assert: language follows the voice, no separate config field
+    assert entity.supported_languages == ["de"]
+    assert entity.default_language == "de"
+
+
+async def test_supported_languages_invalidation_order(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Language properties recompute after the voice list loads."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+
+    # Act & Assert: before the voice load the model languages apply
+    assert "de" in entity.supported_languages
+    assert len(entity.supported_languages) > 1
+
+    # Act: load a voice with German metadata
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "voice-1", "name": "Jonas", "languages": ["de-DE"]}]},
+    )
+    await entity._async_load_voices()
+
+    # Assert: the cached properties recompute from the voice
+    assert entity.supported_languages == ["de"]
+    assert entity.default_language == "de"
+
+
+async def test_get_tts_audio_language_clamped_to_effective_voice(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """A per-call voice override determines the clamp, not the configured one."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        VOICES_URL,
+        json={
+            "data": [
+                {"id": "voice-1", "name": "Jonas", "languages": ["de-DE"]},
+                {"id": "voice-2", "name": "Marc", "languages": ["en-US"]},
+            ]
+        },
+    )
+    await entity._async_load_voices()
+    encoded = base64.b64encode(b"audio").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act: per-call English voice with a German pipeline language
+    await entity.async_get_tts_audio("Hello", "de", {"voice": "voice-2"})
+
+    # Assert: the API receives the effective voice's language, not the
+    # configured voice's
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert data["voice_id"] == "voice-2"
+    assert data["language"] == "en"
+
+
+async def test_get_tts_audio_language_follows_voice(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """The synthesis language is clamped to the configured voice's languages."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        VOICES_URL,
+        json={"data": [{"id": "voice-1", "name": "Jonas", "languages": ["de-DE"]}]},
+    )
+    await entity._async_load_voices()
+    encoded = base64.b64encode(b"audio").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act: a matching call language passes through unchanged
+    await entity.async_get_tts_audio("Hallo", "de-DE", {})
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert data["language"] == "de"
+
+    # Act: a mismatching call language is clamped to the voice's language
+    await entity.async_get_tts_audio("Hello", "en", {})
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert data["language"] == "de"
 
 
 async def test_supported_voices_cached(
@@ -199,7 +303,6 @@ async def test_get_tts_audio(hass, aioclient_mock, models_response: dict) -> Non
         {
             CONF_MODEL: "voxtral-mini-tts-3-1",
             CONF_VOICE: "voice-1",
-            CONF_RESPONSE_FORMAT: "wav",
         }
     )
     await _setup(hass, aioclient_mock, models_response, entry)
@@ -207,8 +310,10 @@ async def test_get_tts_audio(hass, aioclient_mock, models_response: dict) -> Non
     encoded = base64.b64encode(b"wav-bytes").decode()
     aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
 
-    # Act
-    extension, audio = await entity.async_get_tts_audio("Hallo", "de-DE", {})
+    # Act: the pipeline's preferred format is honored per call
+    extension, audio = await entity.async_get_tts_audio(
+        "Hallo", "de-DE", {"preferred_format": "wav"}
+    )
 
     # Assert
     assert extension == "wav"
@@ -230,21 +335,21 @@ async def test_supported_options_and_default_options(
     entity = _entity(entry, hass)
 
     # Act & Assert
-    assert entity.supported_options == ["voice"]
-    assert entity.default_options == {"voice": "voice-1"}
+    assert entity.supported_options == ["voice", "preferred_format"]
+    assert entity.default_options == {"voice": "voice-1", "preferred_format": "mp3"}
 
 
 async def test_default_options_without_voice(
     hass, aioclient_mock, models_response: dict
 ) -> None:
-    """Without a configured voice no default options are pre-filled."""
+    """Without a configured voice only the default format is pre-filled."""
     # Arrange
     entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1"})
     await _setup(hass, aioclient_mock, models_response, entry)
     entity = _entity(entry, hass)
 
     # Act & Assert
-    assert entity.default_options is None
+    assert entity.default_options == {"preferred_format": "mp3"}
 
 
 async def test_get_tts_audio_options_voice_override(
@@ -302,6 +407,53 @@ async def test_supported_voices_language_sorting(
         "voice-de",
         "voice-none",
     ]
+
+
+async def test_get_tts_audio_default_format(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Without a preferred format the default mp3 is used."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    encoded = base64.b64encode(b"mp3-bytes").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act
+    extension, audio = await entity.async_get_tts_audio("Hallo", "de", {})
+
+    # Assert
+    assert extension == "mp3"
+    assert audio == b"mp3-bytes"
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    assert data["response_format"] == "mp3"
+
+
+async def test_get_tts_audio_format_resolution(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """Preferred formats are mapped; unplayable values fall back to mp3."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "voxtral-mini-tts-3-1", CONF_VOICE: "voice-1"})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    entity = _entity(entry, hass)
+    encoded = base64.b64encode(b"audio").decode()
+    aioclient_mock.post(SPEECH_URL, json={"audio_data": encoded})
+
+    # Act/Assert: ogg aliases to opus, raw PCM and unknown values to mp3
+    for options, expected in [
+        ({"preferred_format": "ogg"}, "opus"),
+        ({"preferred_format": "FLAC"}, "flac"),
+        ({"preferred_format": "pcm"}, "mp3"),
+        ({"preferred_format": "raw"}, "mp3"),
+        ({"preferred_format": "aac"}, "mp3"),
+        ({"preferred_format": 42}, "mp3"),
+    ]:
+        extension, _ = await entity.async_get_tts_audio("Hallo", "de", options)
+        assert extension == expected, options
+        _, _, data, _ = aioclient_mock.mock_calls[-1]
+        assert data["response_format"] == expected, options
 
 
 async def test_get_tts_audio_error(hass, aioclient_mock, models_response: dict) -> None:

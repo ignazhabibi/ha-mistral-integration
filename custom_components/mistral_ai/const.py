@@ -12,8 +12,6 @@ CONF_MAX_TOKENS = "max_tokens"
 CONF_REASONING_EFFORT = "reasoning_effort"
 CONF_STREAMING = "streaming"
 CONF_VOICE = "voice"
-CONF_LANGUAGE = "language"
-CONF_RESPONSE_FORMAT = "response_format"
 CONF_INSTRUCTION = "instruction"
 CONF_DIARIZE = "diarize"
 

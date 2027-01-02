@@ -29,6 +29,7 @@ from .api import MistralAuthError, MistralClient, MistralError
 from .chat import (
     build_chat_payload,
     content_to_messages,
+    extract_content_text,
     extract_message,
     parse_tool_calls,
     tools_to_mistral,
@@ -188,7 +189,7 @@ class MistralConversationEntity(ConversationEntity):
             )
         content = AssistantContent(
             agent_id=agent_id,
-            content=_text_or_none(message.get("content")),
+            content=extract_content_text(message.get("content")),
             thinking_content=_text_or_none(
                 message.get("reasoning_content") or message.get("reasoning")
             ),
@@ -284,12 +285,11 @@ def _choice_delta(
     delta = choice_dict.get("delta")
     if isinstance(delta, dict):
         delta_dict = cast(dict[str, Any], delta)
-        if text := delta_dict.get("content"):
-            out["content"] = str(text)
-        if thinking := delta_dict.get("reasoning_content") or delta_dict.get(
-            "reasoning"
-        ):
-            out["thinking_content"] = str(thinking)
+        if text := extract_content_text(delta_dict.get("content")):
+            out["content"] = text
+        thinking = delta_dict.get("reasoning_content") or delta_dict.get("reasoning")
+        if isinstance(thinking, str) and thinking:
+            out["thinking_content"] = thinking
         raw_calls = delta_dict.get("tool_calls")
         if isinstance(raw_calls, list):
             for raw_call in cast(list[Any], raw_calls):
