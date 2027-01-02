@@ -25,7 +25,6 @@ from homeassistant.helpers.selector import SelectOptionDict
 from . import MistralConfigEntry
 from .api import MistralClient
 from .const import (
-    CONF_DIARIZE,
     CONF_INSTRUCTION,
     CONF_MAX_TOKENS,
     CONF_MODEL,
@@ -48,8 +47,6 @@ from .models import (
     get_model,
     model_options,
     reasoning_efforts,
-    stt_supports_diarization,
-    stt_timestamp_granularities,
     supports_temperature,
     tts_offline_capable,
     tts_supports_instruction,
@@ -225,34 +222,36 @@ class MistralSubentryFlow(ConfigSubentryFlow):
             if self.source == SOURCE_RECONFIGURE
             else None
         )
-        if user_input is not None:
-            if errors := self._options_errors(user_input):
-                return self.async_show_form(
-                    step_id="options",
-                    data_schema=await self._async_options_schema(model, user_input),
-                    errors=errors,
-                )
-            data = {CONF_MODEL: self._model_id, **user_input}
-            if self.source == SOURCE_RECONFIGURE:
-                # Full replace: keys unsupported by a newly chosen model must
-                # not linger from the previous configuration. The entry's
-                # update listener reloads the entry after the update, so this
-                # aborts without scheduling a reload itself.
-                return self.async_update_and_abort(  # pyright: ignore[reportUnknownMemberType]
-                    self.entry,
-                    self._get_reconfigure_subentry(),
-                    unique_id=_unique_id(self.subentry_type, self._name),
-                    title=self._name,
-                    data=data,
-                )
-            return self.async_create_entry(
+        if user_input is None:
+            schema = await self._async_options_schema(model, suggested)
+            if schema.schema:
+                return self.async_show_form(step_id="options", data_schema=schema)
+            # No configurable options for this subentry type and model:
+            # finish directly instead of showing an empty form.
+            user_input = {}
+        if errors := self._options_errors(user_input):
+            return self.async_show_form(
+                step_id="options",
+                data_schema=await self._async_options_schema(model, user_input),
+                errors=errors,
+            )
+        data = {CONF_MODEL: self._model_id, **user_input}
+        if self.source == SOURCE_RECONFIGURE:
+            # Full replace: keys unsupported by a newly chosen model must
+            # not linger from the previous configuration. The entry's
+            # update listener reloads the entry after the update, so this
+            # aborts without scheduling a reload itself.
+            return self.async_update_and_abort(  # pyright: ignore[reportUnknownMemberType]
+                self.entry,
+                self._get_reconfigure_subentry(),
+                unique_id=_unique_id(self.subentry_type, self._name),
                 title=self._name,
                 data=data,
-                unique_id=_unique_id(self.subentry_type, self._name),
             )
-        return self.async_show_form(
-            step_id="options",
-            data_schema=await self._async_options_schema(model, suggested),
+        return self.async_create_entry(
+            title=self._name,
+            data=data,
+            unique_id=_unique_id(self.subentry_type, self._name),
         )
 
     def _options_errors(self, user_input: dict[str, Any]) -> dict[str, str]:
@@ -436,16 +435,10 @@ class STTSubentryFlow(MistralSubentryFlow):
     async def _async_options_schema(
         self, model: Model, suggested: Mapping[str, Any] | None
     ) -> vol.Schema:
-        """Build the STT options schema from model capabilities."""
-        schema: dict[Any, Any] = {}
-        # Diarization requires segment timestamps per the Mistral API docs.
-        if stt_supports_diarization(model) and "segment" in stt_timestamp_granularities(
-            model
-        ):
-            schema[
-                vol.Optional(
-                    CONF_DIARIZE,
-                    default=self._suggested(CONF_DIARIZE, suggested, False),
-                )
-            ] = selector.BooleanSelector()  # pyright: ignore[reportUnknownMemberType]
-        return vol.Schema(schema)
+        """Return an empty schema: STT has no configurable options.
+
+        The transcription language follows the pipeline metadata, and
+        speaker diarization is not exposed (its output would pollute the
+        text fed to the conversation agent).
+        """
+        return vol.Schema({})

@@ -16,8 +16,6 @@ from custom_components.mistral_ai.models import (
     model_options,
     reasoning_efforts,
     stt_languages,
-    stt_supports_diarization,
-    stt_timestamp_granularities,
     supports_temperature,
     to_iso639_1,
     tts_languages,
@@ -198,12 +196,7 @@ def test_stt_capabilities(models: list[dict[str, Any]]) -> None:
 
     # Act and assert
     assert len(stt_languages(transcribe)) > 50
-    assert stt_supports_diarization(transcribe) is True
-    assert stt_timestamp_granularities(transcribe) == ["segment"]
-    assert stt_timestamp_granularities(mini) == ["segment", "word"]
     assert stt_languages(_model("x")) == []
-    assert stt_supports_diarization(_model("x")) is False
-    assert stt_timestamp_granularities(_model("x")) == []
 
 
 def test_to_iso639_1() -> None:

@@ -177,15 +177,6 @@
             "name": "Name",
             "model": "Model"
           }
-        },
-        "options": {
-          "title": "Speech-to-text options",
-          "data": {
-            "diarize": "Speaker diarization"
-          },
-          "data_description": {
-            "diarize": "Identifies who spoke when (Speaker 1, Speaker 2, ...). Leave this off for voice assistant pipelines: they expect one continuous transcription of your command."
-          }
         }
       },
       "error": {

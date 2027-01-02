@@ -18,7 +18,6 @@ from custom_components.mistral_ai.api import MistralError
 from custom_components.mistral_ai.config_flow import MistralConfigFlow
 from custom_components.mistral_ai.const import (
     CONF_API_REGION,
-    CONF_DIARIZE,
     CONF_INSTRUCTION,
     CONF_MAX_TOKENS,
     CONF_MODEL,
@@ -36,8 +35,6 @@ from custom_components.mistral_ai.const import (
 from custom_components.mistral_ai.models import (
     get_model,
     model_options,
-    stt_supports_diarization,
-    stt_timestamp_granularities,
     voice_languages,
     voice_options,
 )
@@ -364,73 +361,22 @@ async def test_tts_flow_empty_voice_rejected(
 
 
 async def test_stt_flow_create(hass, aioclient_mock, models_response: dict) -> None:
-    """An STT configuration is created with language and diarization."""
+    """An STT configuration is created without an options step."""
     # Arrange
     entry = await _setup_entry(hass, aioclient_mock, models_response)
     result = await _start_flow(hass, entry, SUBENTRY_TYPE_STT)
     assert result["step_id"] == "user"
 
-    # Act: voxtral-mini-transcribe-3-1 supports diarization with segments
+    # Act: STT has no configurable options, so the flow finishes directly
+    # after the model selection instead of showing an empty options form
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
         {CONF_NAME: "Dictation", CONF_MODEL: "voxtral-mini-transcribe-3-1"},
     )
 
     # Assert
-    model = get_model(models_response["data"], "voxtral-mini-transcribe-3-1")
-    assert model is not None
-    assert stt_supports_diarization(model)
-    assert "segment" in stt_timestamp_granularities(model)
-    assert result["step_id"] == "options"
-    # The transcription language follows the pipeline, not a config field
-    assert _field_names(result) == {CONF_DIARIZE}
-
-    # Act
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_DIARIZE: True}
-    )
-
-    # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_DIARIZE] is True
-
-
-async def test_stt_flow_diarize_requires_segment(
-    hass,
-    aioclient_mock,
-    models_response: dict,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Diarization is only offered when segment granularity is supported."""
-    # Arrange: a synthetic STT model with word-level timestamps only
-    base = next(
-        model
-        for model in models_response["data"]
-        if model["id"] == "voxtral-mini-transcribe-3-1"
-    )
-    synthetic = {
-        **base,
-        "id": "stt-word-only",
-        "billing_model_name": "stt-word-only",
-        "aliases": [],
-        "audio_transcription_capabilities": {
-            **base["audio_transcription_capabilities"],
-            "timestamp_granularities": ["word"],
-        },
-    }
-    entry = await _setup_entry(hass, aioclient_mock, models_response)
-    monkeypatch.setattr(entry.runtime_data, "get_cached_models", lambda: [synthetic])
-    result = await _start_flow(hass, entry, SUBENTRY_TYPE_STT)
-
-    # Act
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_NAME: "Dictation", CONF_MODEL: "stt-word-only"}
-    )
-
-    # Assert: no diarize field without segment granularity; the language
-    # follows the pipeline, so the options schema is empty
-    assert result["step_id"] == "options"
-    assert _field_names(result) == set()
+    assert result["data"] == {CONF_MODEL: "voxtral-mini-transcribe-3-1"}
 
 
 async def test_subentry_flow_model_not_found(
@@ -652,6 +598,46 @@ async def test_subentry_reconfigure(
     assert subentry.data[CONF_MODEL] == "codestral-2508"
     assert subentry.data[CONF_PROMPT] == "New prompt"
     assert CONF_REASONING_EFFORT not in subentry.data
+
+
+async def test_subentry_reconfigure_stt(
+    hass, aioclient_mock, models_response: dict
+) -> None:
+    """STT reconfigure finishes directly and drops legacy option keys."""
+    # Arrange: legacy subentry with keys that are no longer read
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_MODEL: "voxtral-mini-transcribe-3-1",
+                    "diarize": True,
+                    "language": "de",
+                },
+                "subentry_type": SUBENTRY_TYPE_STT,
+                "title": "Dictation",
+                "unique_id": "stt:dictation",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    result = await _start_reconfigure(hass, entry, subentry_id)
+    assert result["step_id"] == "reconfigure"
+
+    # Act: keep name and model; no options form is shown for STT
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Dictation", CONF_MODEL: "voxtral-mini-transcribe-3-1"},
+    )
+    await hass.async_block_till_done()
+
+    # Assert: success with fully replaced data (legacy keys dropped)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    subentry = entry.subentries[subentry_id]
+    assert subentry.data == {CONF_MODEL: "voxtral-mini-transcribe-3-1"}
 
 
 async def test_subentry_reconfigure_duplicate_name(

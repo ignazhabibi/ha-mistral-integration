@@ -435,7 +435,7 @@ async def test_stream_cancellation_closes_cleanly(
 
 
 async def test_transcribe_full_options(aioclient_mock, client: MistralClient) -> None:
-    """Transcription sends a multipart form with language and diarize."""
+    """Transcription sends a multipart form with the language field."""
     # Arrange
     aioclient_mock.post(TRANSCRIBE_URL, json={"text": "hallo welt"})
 
@@ -445,7 +445,6 @@ async def test_transcribe_full_options(aioclient_mock, client: MistralClient) ->
         "audio.wav",
         "voxtral-mini-latest",
         language="de",
-        diarize=True,
     )
 
     # Assert
@@ -951,23 +950,3 @@ async def test_speech_with_instruction(aioclient_mock, client: MistralClient) ->
     assert result == b"mp3-bytes"
     _, _, data, _ = aioclient_mock.mock_calls[0]
     assert data["instruction"] == "Speak cheerfully"
-
-
-async def test_transcribe_diarize_sends_segment_granularity(
-    aioclient_mock, client: MistralClient
-) -> None:
-    """Diarization includes the required segment timestamp granularity."""
-    # Arrange
-    aioclient_mock.post(TRANSCRIBE_URL, json={"text": "hallo"})
-
-    # Act
-    await client.async_transcribe(
-        b"audio", "audio.wav", "voxtral-mini-latest", diarize=True
-    )
-
-    # Assert
-    _, _, data, _ = aioclient_mock.mock_calls[0]
-    assert isinstance(data, aiohttp.FormData)
-    fields = {field[0]["name"]: field[2] for field in data._fields}
-    assert fields["diarize"] == "true"
-    assert fields["timestamp_granularities"] == "segment"
