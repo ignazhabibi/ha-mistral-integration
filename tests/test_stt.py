@@ -26,7 +26,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.mistral_ai.const import (
     CONF_API_REGION,
-    CONF_DIARIZE,
     CONF_MODEL,
     DOMAIN,
     SUBENTRY_TYPE_STT,
@@ -191,7 +190,6 @@ async def test_process_audio_stream_language_mapping(
     entry = _entry(
         {
             CONF_MODEL: "voxtral-mini-transcribe-3-1",
-            CONF_DIARIZE: True,
             "language": "de",
         }
     )

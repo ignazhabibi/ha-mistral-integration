@@ -128,21 +128,6 @@ def stt_languages(model: Model) -> list[str]:
     return _capability_list(model, "audio_transcription_capabilities", "languages")
 
 
-def stt_supports_diarization(model: Model) -> bool:
-    """Return whether an STT model supports speaker diarization."""
-    return (
-        _capability_dict(model, "audio_transcription_capabilities").get("diarization")
-        is True
-    )
-
-
-def stt_timestamp_granularities(model: Model) -> list[str]:
-    """Return the timestamp granularities an STT model supports."""
-    return _capability_list(
-        model, "audio_transcription_capabilities", "timestamp_granularities"
-    )
-
-
 def to_iso639_1(language: str | None) -> str | None:
     """Map a Home Assistant language code to ISO 639-1 for the Mistral API.
 

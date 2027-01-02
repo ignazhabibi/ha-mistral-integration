@@ -340,7 +340,6 @@ class MistralClient:
         model: str,
         *,
         language: str | None = None,
-        diarize: bool = False,
         setup: bool = False,
     ) -> dict[str, Any]:
         """Transcribe audio bytes via multipart upload."""
@@ -354,10 +353,6 @@ class MistralClient:
         )
         if language is not None:
             form.add_field("language", language)
-        if diarize:
-            form.add_field("diarize", "true")
-            # The API requires segment-level timestamps for diarization.
-            form.add_field("timestamp_granularities", "segment")
         return await self._request("POST", TRANSCRIPTIONS_PATH, data=form, setup=setup)
 
     async def async_speech(

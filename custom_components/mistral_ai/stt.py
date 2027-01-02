@@ -25,7 +25,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import MistralConfigEntry
 from .api import MistralAuthError, MistralError
 from .const import (
-    CONF_DIARIZE,
     CONF_MODEL,
     DEFAULT_AUDIO_LANGUAGES,
     SUBENTRY_TYPE_STT,
@@ -81,7 +80,6 @@ class MistralSTTEntity(SpeechToTextEntity):
         self._attr_unique_id = subentry.subentry_id
         self._attr_name = subentry.title
         self._model_id = str(subentry.data[CONF_MODEL])
-        self._diarize = bool(subentry.data.get(CONF_DIARIZE, False))
         model = get_model(entry.runtime_data.get_cached_models() or [], self._model_id)
         languages = stt_languages(model) if model is not None else []
         self._languages = languages or list(DEFAULT_AUDIO_LANGUAGES)
@@ -133,7 +131,6 @@ class MistralSTTEntity(SpeechToTextEntity):
                 filename=f"audio.{metadata.format}",
                 model=self._model_id,
                 language=language,
-                diarize=self._diarize,
             )
         except MistralAuthError:
             self._entry.async_start_reauth(self.hass)

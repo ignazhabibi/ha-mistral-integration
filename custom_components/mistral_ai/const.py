@@ -13,7 +13,6 @@ CONF_REASONING_EFFORT = "reasoning_effort"
 CONF_STREAMING = "streaming"
 CONF_VOICE = "voice"
 CONF_INSTRUCTION = "instruction"
-CONF_DIARIZE = "diarize"
 
 # Subentry types
 SUBENTRY_TYPE_CONVERSATION = "conversation"
