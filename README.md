@@ -8,11 +8,6 @@ your voice assistant a voice and ears.
 > This is a community project. It is not affiliated with, maintained by, or
 > supported by Mistral AI or Home Assistant.
 
-> [!CAUTION]
-> **Privacy and costs:** Everything you send through this integration is
-> processed in the Mistral cloud, and Mistral bills the usage to your account.
-> See [Privacy and costs](#privacy-and-costs).
-
 ## What you can do with it
 
 | You add | You get |
@@ -148,21 +143,6 @@ script:
 ```
 
 You can then use `{{ advice.data.dry_outside }}` in the following steps.
-
-## Privacy and costs
-
-- **What is sent:** your messages and prompts, voice recordings for
-  speech-to-text, and the text to be spoken for text-to-speech. An agent that
-  can control your home also sends information about the entities you exposed
-  to Assist.
-- **When it is sent:** only when Assist, an automation, or you use one of the
-  entities. Apart from that, the integration only retrieves the lists of
-  available models and voices.
-- **What it costs:** Mistral bills usage according to
-  [its price list](https://mistral.ai/pricing). Lower **Max tokens** to limit
-  the cost of a single response.
-
-Review Mistral's terms before you use the integration with sensitive data.
 
 ## Known limitations
 
