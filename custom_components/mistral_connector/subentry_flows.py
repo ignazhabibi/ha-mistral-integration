@@ -34,6 +34,7 @@ from .const import (
     CONF_STREAMING,
     CONF_TEMPERATURE,
     CONF_VOICE,
+    CONF_WEB_SEARCH,
     DEFAULT_MAX_TOKENS,
     DEFAULT_PROMPT,
     SUBENTRY_TYPE_AI_TASK,
@@ -364,6 +365,14 @@ class ConversationSubentryFlow(MistralSubentryFlow):
                     mode=selector.SelectSelectorMode.LIST,
                 )
             )
+            # The model list has no flag for web search. The search is a tool
+            # call for the chat model, so it also needs function calling.
+            schema[
+                vol.Optional(
+                    CONF_WEB_SEARCH,
+                    default=self._suggested(CONF_WEB_SEARCH, suggested, False),
+                )
+            ] = selector.BooleanSelector()  # pyright: ignore[reportUnknownMemberType]
         schema[
             vol.Optional(
                 CONF_STREAMING,

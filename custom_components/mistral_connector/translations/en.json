@@ -87,6 +87,7 @@
             "max_tokens": "Maximum response tokens",
             "reasoning_effort": "Reasoning effort",
             "llm_hass_api": "AI tools",
+            "web_search": "Web search",
             "streaming": "Stream responses"
           },
           "data_description": {
@@ -95,6 +96,7 @@
             "max_tokens": "Limits the length, and therefore the cost, of each response. If the value is too low, answers are cut off. Leave it empty for no limit.",
             "reasoning_effort": "How much the model thinks before it answers. More effort takes longer, which is noticeable in voice control.",
             "llm_hass_api": "What the agent may access. **Device control** only accesses the entities you expose to voice assistants. Select nothing for an agent that only chats.",
+            "web_search": "Lets the model search the web when it needs current information. Mistral AI charges extra for searches, and these answers take longer. Not every model supports it.",
             "streaming": "Shows the answer while it is being written instead of waiting for the complete text."
           }
         }
