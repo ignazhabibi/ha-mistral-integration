@@ -102,6 +102,15 @@ def _field_names(result: dict[str, Any]) -> set[str]:
     return {str(key) for key in result["data_schema"].schema}
 
 
+def _suggested_llm_apis(result: dict[str, Any]) -> list[str]:
+    """Return the suggested LLM APIs of a conversation options form."""
+    return next(
+        key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if str(key) == CONF_LLM_HASS_API
+    )
+
+
 def _conversation_input(**overrides: Any) -> dict[str, Any]:
     """Return a valid conversation options submission."""
     user_input = {
@@ -109,7 +118,7 @@ def _conversation_input(**overrides: Any) -> dict[str, Any]:
         CONF_TEMPERATURE: 0.5,
         CONF_MAX_TOKENS: 512,
         CONF_REASONING_EFFORT: "high",
-        CONF_LLM_HASS_API: "assist",
+        CONF_LLM_HASS_API: ["assist"],
         CONF_STREAMING: True,
     }
     user_input.update(overrides)
@@ -249,7 +258,7 @@ async def test_conversation_options_without_temperature(
         {
             CONF_PROMPT: "Be nice",
             CONF_MAX_TOKENS: 128,
-            CONF_LLM_HASS_API: "assist",
+            CONF_LLM_HASS_API: ["assist"],
             CONF_STREAMING: False,
         },
     )
@@ -609,7 +618,7 @@ async def test_subentry_reconfigure(
             CONF_PROMPT: "New prompt",
             CONF_TEMPERATURE: 0.2,
             CONF_MAX_TOKENS: 256,
-            CONF_LLM_HASS_API: "assist",
+            CONF_LLM_HASS_API: ["assist"],
             CONF_STREAMING: False,
         },
     )
@@ -946,26 +955,33 @@ async def test_conversation_options_no_function_calling(
     }
 
 
+@pytest.mark.parametrize("selection", [{CONF_LLM_HASS_API: []}, {}])
 async def test_conversation_options_llm_api_opt_out(
-    hass, aioclient_mock, models_response: dict, llm_apis: None
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    llm_apis: None,
+    selection: dict[str, Any],
 ) -> None:
-    """The LLM API select offers an explicit opt-out."""
+    """Deselecting all LLM APIs never restores the suggested one."""
     # Arrange
     entry = await _setup_entry(hass, aioclient_mock, models_response)
     result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
     )
-    assert result["step_id"] == "options"
+    assert _suggested_llm_apis(result) == ["assist"]
+    user_input = _conversation_input()
+    del user_input[CONF_LLM_HASS_API]
 
     # Act: opt out of Home Assistant tools
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], _conversation_input(**{CONF_LLM_HASS_API: ""})
+        result["flow_id"], {**user_input, **selection}
     )
 
     # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_LLM_HASS_API] == ""
+    assert not result["data"].get(CONF_LLM_HASS_API)
 
 
 async def test_tts_flow_instruction_field(
@@ -1062,11 +1078,25 @@ async def test_reconfigure_reasoning_effort_suggested_filtered(
     assert effort_field[CONF_REASONING_EFFORT] == "low"
 
 
+@pytest.mark.usefixtures("llm_apis")
+@pytest.mark.parametrize(
+    ("stored", "suggested"),
+    [
+        ("assist", ["assist"]),
+        ("", []),
+        ("nonexistent-api", []),
+        (["assist", "nonexistent-api"], ["assist"]),
+    ],
+)
 async def test_reconfigure_llm_api_suggested_filtered(
-    hass, aioclient_mock, models_response: dict, llm_apis: None
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    stored: str | list[str],
+    suggested: list[str],
 ) -> None:
-    """A stored LLM API that is no longer registered falls back to opt-out."""
-    # Arrange: subentry with an LLM API that the fixture does not register
+    """Stored LLM APIs are suggested in both formats when still registered."""
+    # Arrange
     entry = await _setup_entry(
         hass,
         aioclient_mock,
@@ -1079,7 +1109,7 @@ async def test_reconfigure_llm_api_suggested_filtered(
                     CONF_TEMPERATURE: 0.5,
                     CONF_MAX_TOKENS: 512,
                     CONF_REASONING_EFFORT: "high",
-                    CONF_LLM_HASS_API: "nonexistent-api",
+                    CONF_LLM_HASS_API: stored,
                     CONF_STREAMING: True,
                 },
                 "subentry_type": SUBENTRY_TYPE_CONVERSATION,
@@ -1096,14 +1126,9 @@ async def test_reconfigure_llm_api_suggested_filtered(
         result["flow_id"], {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
     )
 
-    # Assert: the unknown API is not offered as default; opt-out is
+    # Assert
     assert result["step_id"] == "options"
-    api_field = {
-        str(key): key.default()
-        for key in result["data_schema"].schema
-        if str(key) == CONF_LLM_HASS_API
-    }
-    assert api_field[CONF_LLM_HASS_API] == ""
+    assert _suggested_llm_apis(result) == suggested
 
 
 async def test_reconfigure_empty_voice_rejected(
@@ -1186,3 +1211,83 @@ async def test_reconfigure_voice_suggested_filtered(
         if str(key) == CONF_VOICE
     }
     assert voice_field[CONF_VOICE] == "voice-1"
+
+
+@pytest.mark.parametrize(
+    "subentry_type",
+    [
+        SUBENTRY_TYPE_CONVERSATION,
+        SUBENTRY_TYPE_AI_TASK,
+        SUBENTRY_TYPE_TTS,
+        SUBENTRY_TYPE_STT,
+    ],
+)
+async def test_subentry_flow_entry_not_loaded(
+    hass, aioclient_mock, subentry_type: str
+) -> None:
+    """Without a loaded account, the flow explains why nothing can be added."""
+    # Arrange
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_API_KEY: "test-key", CONF_API_REGION: "global"},
+        unique_id="test-unique-id",
+    )
+    entry.add_to_hass(hass)
+    aioclient_mock.get(MODELS_URL, status=500)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+
+    # Act
+    result = await _start_flow(hass, entry, subentry_type)
+
+    # Assert
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "entry_not_loaded"
+
+
+async def test_reconfigure_cleared_fields_stay_empty(
+    hass, aioclient_mock, models_response: dict, llm_apis: None
+) -> None:
+    """Fields the user cleared neither keep nor get back their old value."""
+    # Arrange
+    entry = await _setup_entry(
+        hass,
+        aioclient_mock,
+        models_response,
+        subentries_data=[
+            {
+                "data": {CONF_MODEL: "mistral-5-0-flash", **_conversation_input()},
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assist",
+                "unique_id": "conversation:assist",
+            }
+        ],
+    )
+    subentry_id = next(iter(entry.subentries))
+    names = {CONF_NAME: "Assist", CONF_MODEL: "mistral-5-0-flash"}
+    user_input = _conversation_input()
+    del user_input[CONF_PROMPT], user_input[CONF_MAX_TOKENS]
+
+    # Act: the frontend omits cleared fields
+    result = await _start_reconfigure(hass, entry, subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], names
+    )
+    await hass.config_entries.subentries.async_configure(result["flow_id"], user_input)
+    await hass.async_block_till_done()
+
+    # Assert
+    data = entry.subentries[subentry_id].data
+    assert CONF_PROMPT not in data
+    assert CONF_MAX_TOKENS not in data
+
+    # Assert: the next form does not suggest the initial values again
+    result = await _start_reconfigure(hass, entry, subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], names
+    )
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if str(key) in {CONF_PROMPT, CONF_MAX_TOKENS}
+    }
+    assert suggested == {CONF_PROMPT: None, CONF_MAX_TOKENS: None}

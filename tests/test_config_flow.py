@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.const import CONF_API_KEY
@@ -470,3 +471,49 @@ async def test_reconfigure_flow_invalid_auth(hass, aioclient_mock) -> None:
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_API_KEY: "invalid_auth"}
     assert entry.data[CONF_API_KEY] == "old-key"
+
+
+@pytest.mark.parametrize("source", ["reauth", "reconfigure"])
+@pytest.mark.parametrize("loaded", [True, False])
+async def test_new_credentials_reload_once(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    source: str,
+    loaded: bool,
+) -> None:
+    """New credentials set the entry up exactly once, loaded or not."""
+    # Arrange
+    entry = _reauth_entry()
+    entry.add_to_hass(hass)
+    if loaded:
+        aioclient_mock.get(MODELS_URL, json=models_response)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    else:
+        aioclient_mock.get(MODELS_URL, status=500)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(MODELS_URL, json=models_response)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": source, "entry_id": entry.entry_id},
+        data=dict(entry.data) if source == "reauth" else None,
+    )
+
+    # Act
+    with patch(
+        "custom_components.mistral_connector.async_setup_entry", return_value=True
+    ) as setup_entry:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-key", CONF_API_REGION: "global"}
+        )
+        await hass.async_block_till_done()
+
+    # Assert
+    assert result["reason"] == f"{source}_successful"
+    assert entry.data[CONF_API_KEY] == "new-key"
+    assert setup_entry.call_count == 1
+    assert "has an update listener" not in caplog.text

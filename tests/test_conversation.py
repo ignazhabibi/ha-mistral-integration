@@ -452,10 +452,11 @@ async def test_translate_stream_thinking_blocks(
     deltas = [delta async for delta in entity._translate_stream(_chunks())]
 
     # Assert: text and thinking travel in separate fields
-    assert deltas[0].get("content") == "Hello"
-    assert deltas[0].get("thinking_content") == "let me think"
-    assert deltas[1].get("content") == " there"
-    assert deltas[1].get("thinking_content") is None
+    assert deltas == [
+        {"role": "assistant"},
+        {"content": "Hello", "thinking_content": "let me think"},
+        {"content": " there"},
+    ]
 
 
 async def test_tool_call_loop_with_selector_parameters(
@@ -652,8 +653,9 @@ async def test_translate_stream_deltas(
     deltas = [delta async for delta in entity._translate_stream(_chunks())]
 
     # Assert
-    assert deltas[0].get("content") == "Hi"
-    assert deltas[0].get("thinking_content") == "think"
+    assert deltas[0] == {"role": "assistant"}
+    assert deltas[1].get("content") == "Hi"
+    assert deltas[1].get("thinking_content") == "think"
     tool_calls = deltas[-1].get("tool_calls")
     assert tool_calls is not None
     assert tool_calls[0].tool_name == "HassTurnOn"
@@ -769,9 +771,10 @@ async def test_translate_stream_defensive_branches(
     # Act
     deltas = [delta async for delta in entity._translate_stream(_chunks())]
 
-    # Assert: one delta with the accumulated tool call
-    assert len(deltas) == 1
-    tool_calls = deltas[0].get("tool_calls")
+    # Assert: the role and one delta with the accumulated tool call
+    assert len(deltas) == 2
+    assert deltas[0] == {"role": "assistant"}
+    tool_calls = deltas[1].get("tool_calls")
     assert tool_calls is not None
     assert tool_calls[0].tool_name == "T"
     assert tool_calls[0].tool_args == {}
@@ -1032,8 +1035,9 @@ async def test_translate_stream_flushes_pending_tool_calls(
     deltas = [delta async for delta in entity._translate_stream(_chunks())]
 
     # Assert: the pending tool call is flushed as a final delta
-    assert len(deltas) == 1
-    tool_calls = deltas[0].get("tool_calls")
+    assert len(deltas) == 2
+    assert deltas[0] == {"role": "assistant"}
+    tool_calls = deltas[1].get("tool_calls")
     assert tool_calls is not None
     assert tool_calls[0].tool_name == "T"
 
@@ -1078,3 +1082,119 @@ async def test_streaming_tool_calls_without_llm_api_speakable_error(
     # Act & Assert
     with pytest.raises(HomeAssistantError, match="no Home Assistant LLM API"):
         await entity.internal_async_process(_user_input())
+
+
+def _mock_answer(
+    aioclient_mock, message: dict[str, Any], finish_reason: str, *, streaming: bool
+) -> None:
+    """Mock one chat answer in the streaming or non-streaming format."""
+    if streaming:
+        chunks = [
+            {"choices": [{"delta": message}]},
+            {"choices": [{"delta": {}, "finish_reason": finish_reason}]},
+        ]
+        frames = [f"data: {json.dumps(chunk)}\n\n" for chunk in chunks]
+        aioclient_mock.post(CHAT_URL, text="".join([*frames, "data: [DONE]\n\n"]))
+        return
+    aioclient_mock.post(
+        CHAT_URL,
+        json={"choices": [{"message": message, "finish_reason": finish_reason}]},
+    )
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize(
+    ("answer", "continues"), [("Which room?", True), ("Done.", False)]
+)
+async def test_result_continues_conversation(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    *,
+    streaming: bool,
+    answer: str,
+    continues: bool,
+) -> None:
+    """The result has a conversation ID and keeps listening after a question."""
+    # Arrange: the caller passes no conversation ID
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: streaming})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    _mock_answer(aioclient_mock, {"content": answer}, "stop", streaming=streaming)
+
+    # Act
+    result = await _entity(entry, hass).internal_async_process(_user_input())
+
+    # Assert
+    assert result.conversation_id
+    assert result.continue_conversation is continues
+    assert result.response.speech["plain"]["speech"] == answer
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_truncated_answer_keeps_text(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    caplog: pytest.LogCaptureFixture,
+    streaming: bool,
+) -> None:
+    """Partial text is returned, and the log names the cause but not the text."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: streaming})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    _mock_answer(
+        aioclient_mock, {"content": "Partial text"}, "length", streaming=streaming
+    )
+
+    # Act
+    result = await _entity(entry, hass).internal_async_process(_user_input())
+
+    # Assert
+    assert result.response.speech["plain"]["speech"] == "Partial text"
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "custom_components.mistral_connector.conversation"
+    ]
+    assert len(warnings) == 1
+    assert "maximum response tokens" in warnings[0]
+    assert "Partial text" not in warnings[0]
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize(
+    "message",
+    [
+        {
+            "content": [
+                {"type": "thinking", "thinking": [{"type": "text", "text": "x"}]}
+            ]
+        },
+        {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "call-1",
+                    "function": {"name": "HassTurnOn", "arguments": '{"name": "li'},
+                }
+            ]
+        },
+    ],
+    ids=["only-thinking", "incomplete-tool-call"],
+)
+async def test_truncated_answer_without_text(
+    hass,
+    aioclient_mock,
+    models_response: dict,
+    streaming: bool,
+    message: dict[str, Any],
+) -> None:
+    """An unusable truncated answer names the token limit as the cause."""
+    # Arrange
+    entry = _entry({CONF_MODEL: "mistral-5-0-flash", CONF_STREAMING: streaming})
+    await _setup(hass, aioclient_mock, models_response, entry)
+    _mock_answer(aioclient_mock, message, "length", streaming=streaming)
+
+    # Act & Assert
+    with pytest.raises(HomeAssistantError, match="maximum response tokens"):
+        await _entity(entry, hass).internal_async_process(_user_input())

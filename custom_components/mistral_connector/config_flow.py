@@ -21,6 +21,7 @@ from .api import MistralAuthError, MistralClient
 from .const import (
     API_REGIONS,
     CONF_API_REGION,
+    CONSOLE_URL,
     DEFAULT_API_REGION,
     DOMAIN,
     SUBENTRY_TYPE_AI_TASK,
@@ -116,11 +117,15 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = await self._async_validate(api_key, region)
         if errors:
             return errors, None
+        # A loaded entry reloads through its update listener. Without one, for
+        # example after a failed setup, the flow has to schedule the reload.
+        data_updates = {CONF_API_KEY: api_key, CONF_API_REGION: region}
+        if entry.update_listeners:
+            return {}, self.async_update_and_abort(  # pyright: ignore[reportUnknownMemberType]
+                entry, unique_id=unique_id, data_updates=data_updates, reason=reason
+            )
         return {}, self.async_update_reload_and_abort(  # pyright: ignore[reportUnknownMemberType]
-            entry,
-            unique_id=unique_id,
-            data_updates={CONF_API_KEY: api_key, CONF_API_REGION: region},
-            reason=reason,
+            entry, unique_id=unique_id, data_updates=data_updates, reason=reason
         )
 
     async def async_step_user(
@@ -144,6 +149,7 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=_key_schema(region),
             errors=errors,
+            description_placeholders={"console_url": CONSOLE_URL},
         )
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
@@ -168,6 +174,7 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm",
             data_schema=_key_schema(region),
             errors=errors,
+            description_placeholders={"console_url": CONSOLE_URL},
         )
 
     async def async_step_reconfigure(

@@ -27,6 +27,8 @@ from .chat import (
     content_to_messages,
     extract_content_text,
     extract_message,
+    is_truncated,
+    truncated_error,
 )
 from .const import CONF_MODEL, SUBENTRY_TYPE_AI_TASK
 from .models import get_model
@@ -114,6 +116,9 @@ class MistralAITaskEntity(AITaskEntity):
         except MistralError as err:
             raise HomeAssistantError(f"Error talking to Mistral AI: {err}") from err
         message = extract_message(data)
+        if is_truncated(data):
+            # Automations must not continue with incomplete data.
+            raise truncated_error()
         text = extract_content_text(message.get("content")) or ""
         result_data: Any = text
         if task.structure is not None:

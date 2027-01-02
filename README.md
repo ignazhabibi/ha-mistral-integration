@@ -28,6 +28,8 @@ controls your home next to another that only chats, or use several voices.
   [Mistral console](https://console.mistral.ai)
 - An internet connection; there is no local fallback
 
+The setup forms are available in English and German.
+
 ## Installation
 
 ### Marketplace (recommended)
@@ -70,11 +72,11 @@ and adjust the options. You only see options the selected model supports.
 
 | Option | Available for | What it does |
 | --- | --- | --- |
-| System prompt | Conversation agent | Describes how the agent should behave and answer |
+| Instructions | Conversation agent | Describes how the agent should behave and answer |
 | Temperature | Conversation agent, AI task | Lower values give more predictable answers, higher values more varied ones |
-| Max tokens | Conversation agent, AI task | Limits the length, and therefore the cost, of each response |
+| Maximum response tokens | Conversation agent, AI task | Limits the length, and therefore the cost, of each response |
 | Reasoning effort | Conversation agent | How much the model thinks before it answers; more effort takes longer |
-| Home Assistant LLM API | Conversation agent | Lets the agent control your home; choose **None** for an agent that only chats |
+| AI tools | Conversation agent | What the agent may access, for example **Device control** to control your home; select nothing for an agent that only chats |
 | Stream responses | Conversation agent | Shows the answer while it is being written |
 | Voice | Text-to-speech | The voice to use; the label shows its languages, for example "Lars (DE)" |
 | Style instruction | Text-to-speech | Describes how the voice should speak |
@@ -167,9 +169,15 @@ Reconfigure the affected item and choose another model.
 
 ### The agent does not control my devices
 
-Check that **Home Assistant LLM API** is not set to **None** for the agent and
+Check that **Device control** is selected under **AI tools** for the agent and
 that the devices are exposed to Assist. If the option is missing, the selected
 model cannot control devices; choose a different one.
+
+### Answers are cut off or a task fails at the token limit
+
+Reconfigure the item and raise **Maximum response tokens**, or leave the field
+empty for no limit. For a conversation agent, a lower **Reasoning effort** also
+helps.
 
 ### Report a problem
 

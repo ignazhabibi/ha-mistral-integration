@@ -1,0 +1,290 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit Mistral AI verbinden",
+        "description": "Gib deinen Mistral-AI-API-Schlüssel ein. Du kannst ihn in der [Mistral-Konsole]({console_url}) erstellen.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "api_region": "API-Region"
+        },
+        "data_description": {
+          "api_key": "Dein Mistral-AI-API-Schlüssel. Home Assistant speichert ihn und sendet ihn nur an Mistral AI.",
+          "api_region": "**Global** passt für die meisten. **EU** und **USA** verarbeiten Anfragen in der jeweiligen Region, kosten aber mehr und bieten nur die dort gehosteten Modelle."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Mistral AI erneut authentifizieren",
+        "description": "Mistral AI hat den API-Schlüssel abgelehnt. Gib einen neuen aus der [Mistral-Konsole]({console_url}) ein.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "api_region": "API-Region"
+        },
+        "data_description": {
+          "api_key": "Dein Mistral-AI-API-Schlüssel. Home Assistant speichert ihn und sendet ihn nur an Mistral AI.",
+          "api_region": "**Global** passt für die meisten. **EU** und **USA** verarbeiten Anfragen in der jeweiligen Region, kosten aber mehr und bieten nur die dort gehosteten Modelle."
+        }
+      },
+      "reconfigure": {
+        "title": "Verbindung zu Mistral AI ändern",
+        "description": "Gib den API-Schlüssel ein und wähle die API-Region, die ab jetzt verwendet werden soll.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "api_region": "API-Region"
+        },
+        "data_description": {
+          "api_key": "Dein Mistral-AI-API-Schlüssel. Home Assistant speichert ihn und sendet ihn nur an Mistral AI.",
+          "api_region": "**Global** passt für die meisten. **EU** und **USA** verarbeiten Anfragen in der jeweiligen Region, kosten aber mehr und bieten nur die dort gehosteten Modelle."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Ungültiger API-Schlüssel",
+      "cannot_connect": "Verbindung zur Mistral-API fehlgeschlagen",
+      "already_configured": "Dieser API-Schlüssel ist bereits eingerichtet"
+    },
+    "abort": {
+      "already_configured": "Dieser API-Schlüssel ist bereits eingerichtet",
+      "reauth_successful": "Die erneute Authentifizierung war erfolgreich",
+      "reconfigure_successful": "Die Neukonfiguration war erfolgreich"
+    }
+  },
+  "config_subentries": {
+    "conversation": {
+      "entry_type": "Konversationsagent",
+      "initiate_flow": {
+        "user": "Konversationsagent hinzufügen",
+        "reconfigure": "Konversationsagent ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Konversationsagent hinzufügen",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Chat-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "reconfigure": {
+          "title": "Konversationsagent ändern",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Chat-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "options": {
+          "title": "Optionen des Konversationsagenten",
+          "data": {
+            "prompt": "Anweisungen",
+            "temperature": "Temperatur",
+            "max_tokens": "Maximalzahl Token in der Antwort",
+            "reasoning_effort": "Reasoning-Aufwand",
+            "llm_hass_api": "KI-Tools",
+            "streaming": "Antworten streamen"
+          },
+          "data_description": {
+            "prompt": "Lege fest, wie sich der Agent verhalten und antworten soll. Dies kann ein Template sein. Lass das Feld leer, um die Standardanweisungen zu verwenden.",
+            "temperature": "Niedrige Werte liefern vorhersehbarere Antworten, hohe Werte abwechslungsreichere.",
+            "max_tokens": "Begrenzt die Länge und damit die Kosten jeder Antwort. Bei einem zu niedrigen Wert werden Antworten abgeschnitten. Lass das Feld leer, um kein Limit zu setzen.",
+            "reasoning_effort": "Wie gründlich das Modell nachdenkt, bevor es antwortet. Mehr Aufwand dauert länger, was bei Sprachsteuerung auffällt.",
+            "llm_hass_api": "Worauf der Agent zugreifen darf. **Gerätesteuerung** (Device control) greift nur auf die Entitäten zu, die du für Sprachassistenten verfügbar machst. Wähle nichts aus, wenn der Agent nur chatten soll.",
+            "streaming": "Zeigt die Antwort schon während des Schreibens an, statt auf den vollständigen Text zu warten."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "Ein Konversationsagent mit diesem Namen existiert bereits"
+      },
+      "abort": {
+        "entry_not_loaded": "Das Mistral-AI-Konto ist nicht verbunden. Prüfe die Integration und versuche es erneut.",
+        "model_not_found": "Das ausgewählte Modell ist nicht mehr verfügbar",
+        "cannot_connect": "Verbindung zur Mistral-API fehlgeschlagen",
+        "reconfigure_successful": "Die Neukonfiguration war erfolgreich"
+      }
+    },
+    "ai_task": {
+      "entry_type": "KI-Task",
+      "initiate_flow": {
+        "user": "KI-Task hinzufügen",
+        "reconfigure": "KI-Task ändern"
+      },
+      "step": {
+        "user": {
+          "title": "KI-Task hinzufügen",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Chat-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "reconfigure": {
+          "title": "KI-Task ändern",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Chat-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "options": {
+          "title": "Optionen des KI-Tasks",
+          "data": {
+            "temperature": "Temperatur",
+            "max_tokens": "Maximalzahl Token in der Antwort"
+          },
+          "data_description": {
+            "temperature": "Niedrige Werte liefern vorhersehbarere Antworten, hohe Werte abwechslungsreichere. Für strukturierte Daten eignen sich niedrige Werte.",
+            "max_tokens": "Begrenzt die Länge und damit die Kosten jeder Antwort. Bei einem zu niedrigen Wert schlägt der Task fehl. Lass das Feld leer, um kein Limit zu setzen."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "Ein KI-Task mit diesem Namen existiert bereits"
+      },
+      "abort": {
+        "entry_not_loaded": "Das Mistral-AI-Konto ist nicht verbunden. Prüfe die Integration und versuche es erneut.",
+        "model_not_found": "Das ausgewählte Modell ist nicht mehr verfügbar",
+        "cannot_connect": "Verbindung zur Mistral-API fehlgeschlagen",
+        "reconfigure_successful": "Die Neukonfiguration war erfolgreich"
+      }
+    },
+    "tts": {
+      "entry_type": "Text-zu-Sprache",
+      "initiate_flow": {
+        "user": "Text-zu-Sprache hinzufügen",
+        "reconfigure": "Text-zu-Sprache ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Text-zu-Sprache hinzufügen",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Sprachausgabe-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "reconfigure": {
+          "title": "Text-zu-Sprache ändern",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Sprachausgabe-Modelle, die für dein Konto verfügbar sind."
+          }
+        },
+        "options": {
+          "title": "Optionen für Text-zu-Sprache",
+          "data": {
+            "voice": "Stimme",
+            "instruction": "Stilanweisung"
+          },
+          "data_description": {
+            "voice": "Die Sprachen einer Stimme stehen in Klammern. Wähle eine, die zur Sprache deines Sprachassistenten passt.",
+            "instruction": "Beschreibe, wie die Stimme sprechen soll, zum Beispiel ruhig und freundlich."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "Eine Text-zu-Sprache-Konfiguration mit diesem Namen existiert bereits",
+        "voice_required": "Bitte wähle eine Stimme aus oder gib eine ein; die Sprachausgabe benötigt eine Stimmen-ID"
+      },
+      "abort": {
+        "entry_not_loaded": "Das Mistral-AI-Konto ist nicht verbunden. Prüfe die Integration und versuche es erneut.",
+        "model_not_found": "Das ausgewählte Modell ist nicht mehr verfügbar",
+        "cannot_connect": "Verbindung zur Mistral-API fehlgeschlagen",
+        "reconfigure_successful": "Die Neukonfiguration war erfolgreich"
+      }
+    },
+    "stt": {
+      "entry_type": "Sprache-zu-Text",
+      "initiate_flow": {
+        "user": "Sprache-zu-Text hinzufügen",
+        "reconfigure": "Sprache-zu-Text ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Sprache-zu-Text hinzufügen",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Transkriptionsmodelle, die für dein Konto verfügbar sind. Die Sprache richtet sich nach deinem Sprachassistenten."
+          }
+        },
+        "reconfigure": {
+          "title": "Sprache-zu-Text ändern",
+          "data": {
+            "name": "Name",
+            "model": "Modell"
+          },
+          "data_description": {
+            "name": "Der Name der Entität in Home Assistant.",
+            "model": "Die Liste zeigt die Transkriptionsmodelle, die für dein Konto verfügbar sind. Die Sprache richtet sich nach deinem Sprachassistenten."
+          }
+        }
+      },
+      "error": {
+        "already_configured": "Eine Sprache-zu-Text-Konfiguration mit diesem Namen existiert bereits"
+      },
+      "abort": {
+        "entry_not_loaded": "Das Mistral-AI-Konto ist nicht verbunden. Prüfe die Integration und versuche es erneut.",
+        "model_not_found": "Das ausgewählte Modell ist nicht mehr verfügbar",
+        "cannot_connect": "Verbindung zur Mistral-API fehlgeschlagen",
+        "reconfigure_successful": "Die Neukonfiguration war erfolgreich"
+      }
+    }
+  },
+  "issues": {
+    "model_gone": {
+      "title": "Modell nicht mehr verfügbar: {name}",
+      "description": "Das für „{name}“ eingestellte Modell {model} wird von der Mistral-API nicht mehr angeboten. Öffne die Integration, konfiguriere „{name}“ neu und wähle ein verfügbares Modell."
+    },
+    "model_deprecated": {
+      "title": "Modell veraltet: {name}",
+      "description": "Das für „{name}“ eingestellte Modell {model} ist veraltet. Öffne die Integration, konfiguriere „{name}“ neu und wähle ein neueres Modell."
+    },
+    "model_deprecated_replacement": {
+      "title": "Modell veraltet: {name}",
+      "description": "Das für „{name}“ eingestellte Modell {model} ist veraltet. Der Nachfolger ist {replacement}. Öffne die Integration, konfiguriere „{name}“ neu und wähle ein neueres Modell."
+    }
+  },
+  "selector": {
+    "api_region": {
+      "options": {
+        "global": "Global",
+        "eu": "EU (eu.mistral.ai)",
+        "us": "USA (us.mistral.ai)"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "none": "Kein",
+        "minimal": "Minimal",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch",
+        "xhigh": "Sehr hoch",
+        "max": "Maximal"
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import logging
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import aiohttp
 import pytest
@@ -27,6 +28,7 @@ from custom_components.mistral_connector.api import (
     _audio_content_type,
 )
 from custom_components.mistral_connector.const import (
+    CHAT_TIMEOUT,
     DEFAULT_BASE_URL,
     DOMAIN,
     MODELS_CACHE_TTL,
@@ -952,3 +954,46 @@ async def test_speech_with_instruction(aioclient_mock, client: MistralClient) ->
     assert result == b"mp3-bytes"
     _, _, data, _ = aioclient_mock.mock_calls[0]
     assert data["instruction"] == "Speak cheerfully"
+
+
+@pytest.mark.parametrize(
+    ("exc", "attempts"),
+    [
+        (TimeoutError(), 1),
+        (aiohttp.SocketTimeoutError(), 1),
+        (aiohttp.ConnectionTimeoutError(), 3),
+        (aiohttp.ClientConnectionError(), 3),
+    ],
+)
+async def test_chat_retries_only_unprocessed_requests(
+    aioclient_mock,
+    client: MistralClient,
+    no_sleep: None,
+    exc: Exception,
+    attempts: int,
+) -> None:
+    """A chat request that the API may still process is not sent again."""
+    # Arrange
+    aioclient_mock.post(CHAT_URL, exc=exc)
+
+    # Act and assert
+    with pytest.raises(MistralConnectionError):
+        await client.async_chat_completions({"model": "m", "messages": []})
+    assert aioclient_mock.call_count == attempts
+
+
+@pytest.mark.usefixtures("aioclient_mock")
+async def test_chat_has_a_longer_timeout(
+    client: MistralClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chat completions wait longer than other requests."""
+    # Arrange
+    request = MagicMock(side_effect=TimeoutError())
+    monkeypatch.setattr(client, "_session", MagicMock(request=request))
+
+    # Act
+    with pytest.raises(MistralConnectionError, match="did not answer in time"):
+        await client.async_chat_completions({"model": "m", "messages": []})
+
+    # Assert
+    assert request.call_args.kwargs["timeout"].total == CHAT_TIMEOUT

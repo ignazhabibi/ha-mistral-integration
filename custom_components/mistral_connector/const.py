@@ -60,14 +60,21 @@ DEFAULT_AUDIO_LANGUAGES = [
 # Maximum number of tool-call round trips per conversation turn.
 MAX_TOOL_CALL_ROUNDS = 10
 
-DEFAULT_MAX_TOKENS = 1024
+# Leaves room for the reasoning that precedes the answer of many models.
+DEFAULT_MAX_TOKENS = 3000
 DEFAULT_PROMPT = (
     "You are a helpful voice assistant for a smart home. "
     "Answer in the same language the user speaks. Be concise."
 )
 
+# Where users create their API key; linked from the config flow.
+CONSOLE_URL = "https://console.mistral.ai"
+
 DEFAULT_BASE_URL = "https://api.mistral.ai"
 DEFAULT_TIMEOUT = 60
+# A complete answer arrives only after all reasoning, which can take minutes.
+CHAT_TIMEOUT = 300
+CONNECT_TIMEOUT = 10
 
 # Regional inference endpoints. Regional hosting costs 1.1x list price,
 # serves only models hosted in that region, and offers no Agents, Batch
