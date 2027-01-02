@@ -1,8 +1,8 @@
 {
-    "name": "Mistral AI",
+    "name": "Connector for Mistral AI",
     "render_readme": true,
     "homeassistant": "2026.12.0",
     "country": "DE",
     "zip_release": true,
-    "filename": "mistral_ai.zip"
+    "filename": "mistral_connector.zip"
 }

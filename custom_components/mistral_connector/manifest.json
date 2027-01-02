@@ -1,0 +1,12 @@
+{
+  "domain": "mistral_connector",
+  "name": "Connector for Mistral AI",
+  "codeowners": ["@ignazhabibi"],
+  "config_flow": true,
+  "documentation": "https://github.com/ignazhabibi/ha-mistral-connector",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ignazhabibi/ha-mistral-connector/issues",
+  "requirements": [],
+  "version": "0.2.3"
+}

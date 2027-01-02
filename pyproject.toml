@@ -3,9 +3,9 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mistral_ai"
+name = "mistral_connector"
 version = "0.2.3"
-description = "Mistral AI integration for Home Assistant (conversation agents, AI tasks, TTS, STT)"
+description = "Home Assistant connector for the Mistral AI API (conversation agents, AI tasks, TTS, STT)"
 authors = [
   { name = "Michael", email = "notme@bieber-home.net" },
 ]
@@ -16,7 +16,7 @@ classifiers = [
 ]
 requires-python = ">=3.14"
 # No runtime dependencies: the Mistral API client lives in
-# custom_components/mistral_ai/api.py and uses Home Assistant's shared
+# custom_components/mistral_connector/api.py and uses Home Assistant's shared
 # aiohttp session.
 dependencies = []
 
@@ -44,7 +44,7 @@ extraPaths = []
 typeCheckingMode = "standard"
 strict = [
     "scripts",
-    "custom_components/mistral_ai",
+    "custom_components/mistral_connector",
 ]
 # Home Assistant declares cached properties in base classes, while integrations
 # may validly override them with properties. Strict mode cannot lower a rule's

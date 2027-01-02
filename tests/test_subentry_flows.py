@@ -14,9 +14,9 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import llm
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.mistral_ai.api import MistralError
-from custom_components.mistral_ai.config_flow import MistralConfigFlow
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.api import MistralError
+from custom_components.mistral_connector.config_flow import MistralConfigFlow
+from custom_components.mistral_connector.const import (
     CONF_API_REGION,
     CONF_INSTRUCTION,
     CONF_MAX_TOKENS,
@@ -32,7 +32,7 @@ from custom_components.mistral_ai.const import (
     SUBENTRY_TYPE_STT,
     SUBENTRY_TYPE_TTS,
 )
-from custom_components.mistral_ai.models import (
+from custom_components.mistral_connector.models import (
     get_model,
     model_options,
     voice_languages,
@@ -413,7 +413,7 @@ async def test_subentry_flow_model_not_found(
     # Arrange
     entry = await _setup_entry(hass, aioclient_mock, models_response)
     monkeypatch.setattr(
-        "custom_components.mistral_ai.subentry_flows.get_model",
+        "custom_components.mistral_connector.subentry_flows.get_model",
         lambda models, model_id: None,
     )
     result = await _start_flow(hass, entry, SUBENTRY_TYPE_CONVERSATION)

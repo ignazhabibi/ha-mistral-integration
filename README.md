@@ -1,16 +1,16 @@
-# Mistral AI
+# Connector for Mistral AI
 
 > [!NOTE]
 > Please note this is not an officially supported integration and is not affiliated with Mistral AI in any way.
 
 > [!NOTE]
-> **Status: released (0.2.3).** The integration is functional (config flow,
+> **Status: in development.** The integration is functional (config flow,
 > conversation agents, AI tasks, TTS, and STT are implemented and tested).
 > It is still a young project — please report problems via the issue tracker.
-> Install via a HACS custom repository or manually; see
-> [Installation](#installation).
+> Marketplace installs the latest [published release](https://github.com/ignazhabibi/ha-mistral-connector/releases/latest).
+> To install the current development version, see [Manual installation](#manual).
 
-Mistral AI connects Home Assistant to the official
+This integration connects Home Assistant to the
 [Mistral AI API](https://docs.mistral.ai). It provides conversation agents for
 Assist, AI tasks for automations, text-to-speech, and speech-to-text — each as
 independently configurable instances under a single Mistral account.
@@ -60,23 +60,22 @@ Realtime audio models are out of scope for the initial release.
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace (recommended)
 
-1. Install [HACS](https://hacs.xyz/) if you have not already.
-2. In HACS, open the menu (⋮) › **Custom repositories**.
-3. Add `https://github.com/ignazhabibi/ha-mistral-integration` as an
-   **Integration** repository and install "Mistral AI".
-4. Restart Home Assistant.
+1. In Home Assistant, go to **Settings › Marketplace › Add from link**.
+2. Enter `https://github.com/ignazhabibi/ha-mistral-connector` and choose
+   **Integration** as the repository type.
+3. Open the repository in Marketplace and select **Install**.
 
 ### Manual
 
-Copy `custom_components/mistral_ai/` from this repository into the
+Copy `custom_components/mistral_connector/` from this repository into the
 `custom_components/` directory of your Home Assistant configuration and
 restart Home Assistant.
 
 ## Configuration
 
-1. Go to **Settings › Devices & services › Add integration › Mistral AI**.
+1. Go to **Settings › Devices & services › Add integration › Connector for Mistral AI**.
 2. Enter your API key and select the API region (global, EU, or US). The
    connection is tested before the entry is created.
 3. Open the entry and add subentries via **Add entry** on the integration
@@ -134,7 +133,7 @@ follow the suggested replacement model and reconfigure the affected subentry.
 logger:
   default: warning
   logs:
-    custom_components.mistral_ai: debug
+    custom_components.mistral_connector: debug
 ```
 
 Logs never contain the API key, prompts, responses, or audio content. Remove
@@ -173,7 +172,7 @@ coverage check: every integration module must exceed 95% line coverage, while
 `config_flow.py` must remain at 100%.
 
 The production integration is fully strictly typed: Pyright runs in strict
-mode for `custom_components/mistral_ai` and `scripts`, while tests remain in
+mode for `custom_components/mistral_connector` and `scripts`, while tests remain in
 standard type-checking mode.
 
 CI additionally validates the integration with Home Assistant's `hassfest`

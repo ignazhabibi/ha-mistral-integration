@@ -137,7 +137,7 @@ class MistralConfigFlow(ConfigFlow, domain=DOMAIN):
             errors = await self._async_validate(api_key, region)
             if not errors:
                 return self.async_create_entry(
-                    title="Mistral AI",
+                    title="Connector for Mistral AI",
                     data={CONF_API_KEY: api_key, CONF_API_REGION: region},
                 )
         return self.async_show_form(

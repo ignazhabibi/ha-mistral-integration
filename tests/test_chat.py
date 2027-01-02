@@ -17,7 +17,7 @@ from homeassistant.components.conversation import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm, selector
 
-from custom_components.mistral_ai.chat import (
+from custom_components.mistral_connector.chat import (
     build_chat_payload,
     content_to_messages,
     extract_content_parts,
@@ -26,7 +26,7 @@ from custom_components.mistral_ai.chat import (
     parse_tool_calls,
     tools_to_mistral,
 )
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     CONF_MAX_TOKENS,
     CONF_MODEL,
     CONF_REASONING_EFFORT,

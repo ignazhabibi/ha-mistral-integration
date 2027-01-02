@@ -12,14 +12,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.mistral_ai.const import (
+from custom_components.mistral_connector.const import (
     CONF_API_REGION,
     CONF_MODEL,
     DOMAIN,
     SUBENTRY_TYPE_CONVERSATION,
     SUBENTRY_TYPE_STT,
 )
-from custom_components.mistral_ai.repairs import async_check_subentry_models
+from custom_components.mistral_connector.repairs import async_check_subentry_models
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "mistral_models.json"
 MODELS_URL = "https://api.mistral.ai/v1/models"
