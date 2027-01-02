@@ -22,7 +22,6 @@ from custom_components.mistral_ai.models import (
     to_iso639_1,
     tts_languages,
     tts_offline_capable,
-    tts_response_formats,
     tts_supports_instruction,
 )
 
@@ -163,7 +162,6 @@ def test_tts_capabilities(models: list[dict[str, Any]]) -> None:
     # Act and assert
     assert len(tts_languages(tts_31)) == 37
     assert tts_languages(tts_30) == []  # empty means unspecified
-    assert "mp3" in tts_response_formats(tts_31)
     assert tts_supports_instruction(tts_31) is False
     assert tts_offline_capable(tts_31) is True
     assert tts_languages(_model("x")) == []

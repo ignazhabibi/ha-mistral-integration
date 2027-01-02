@@ -27,7 +27,6 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.mistral_ai.const import (
     CONF_API_REGION,
     CONF_DIARIZE,
-    CONF_LANGUAGE,
     CONF_MODEL,
     DOMAIN,
     SUBENTRY_TYPE_STT,
@@ -186,18 +185,19 @@ async def test_process_audio_stream_success(
 async def test_process_audio_stream_language_mapping(
     hass, aioclient_mock, models_response: dict
 ) -> None:
-    """The subentry language overrides metadata and is mapped to ISO 639-1."""
-    # Arrange
+    """The pipeline metadata language is mapped to ISO 639-1."""
+    # Arrange: a stored language must be ignored; the pipeline metadata
+    # language always wins (pins the removal of the overriding field)
     entry = _entry(
         {
             CONF_MODEL: "voxtral-mini-transcribe-3-1",
-            CONF_LANGUAGE: "de",
             CONF_DIARIZE: True,
+            "language": "de",
         }
     )
     await _setup(hass, aioclient_mock, models_response, entry)
     entity = _entity(entry, hass)
-    aioclient_mock.post(TRANSCRIBE_URL, json={"text": "hallo"})
+    aioclient_mock.post(TRANSCRIBE_URL, json={"text": "hello"})
 
     # Act
     result = await entity.async_process_audio_stream(
@@ -205,8 +205,11 @@ async def test_process_audio_stream_language_mapping(
     )
 
     # Assert
-    assert result.text == "hallo"
+    assert result.text == "hello"
     assert result.result is SpeechResultState.SUCCESS
+    _, _, data, _ = aioclient_mock.mock_calls[-1]
+    fields = {headers["name"]: value for headers, _, value in data._fields}
+    assert fields["language"] == "en"
 
 
 async def test_process_audio_stream_api_error(

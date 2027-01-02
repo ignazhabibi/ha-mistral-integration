@@ -33,9 +33,12 @@ affiliated with, maintained by, or supported by Home Assistant either.
   or several TTS voices in parallel.
 - **Capability-driven configuration:** Model options are built at runtime from
   the API's own `GET /v1/models` capability data. Reasoning-effort levels,
-  temperature support, TTS languages and formats, and STT options are shown
-  exactly as the selected model supports them — with no per-model maintenance
-  in the integration.
+  temperature support, voices, and diarization are shown exactly as the
+  selected model supports them — with no per-model maintenance in the
+  integration. Audio language and format are not config fields: the TTS
+  language follows the configured voice, the STT language follows the
+  pipeline, and the TTS format is HA's per-call `preferred_format` option
+  (default mp3).
 - **Own lightweight client:** The API client uses Home Assistant's shared
   aiohttp session and has no runtime dependencies.
 
@@ -45,8 +48,8 @@ affiliated with, maintained by, or supported by Home Assistant either.
 | --- | --- |
 | `conversation` | Conversation agents for Assist pipelines and `conversation.process`, with optional Home Assistant tool control (`CONTROL`), streaming responses, and thinking-content support |
 | `ai_task` | AI task entities for `ai_task.generate_data` and related actions, with structured output via JSON schema |
-| `tts` | Text-to-speech entities with per-instance model, voice, language, and output format, for Assist responses and `tts.speak` |
-| `stt` | Speech-to-text entities for Assist pipelines, with per-instance model, language, and diarization options |
+| `tts` | Text-to-speech entities with per-instance model and voice, for Assist responses and `tts.speak`; language follows the voice, format is the per-call HA `preferred_format` option (default mp3) |
+| `stt` | Speech-to-text entities for Assist pipelines, with per-instance model and diarization option; the transcription language follows the pipeline |
 
 Realtime audio models are out of scope for the initial release.
 
@@ -79,8 +82,8 @@ restart Home Assistant.
 3. Open the entry and add subentries via **Add entry** on the integration
    card: a conversation agent, an AI task, a TTS engine, or an STT engine.
    Each subentry asks only for the options its selected model actually
-   supports (for example temperature, reasoning effort, voice, language,
-   or diarization).
+   supports (for example temperature, reasoning effort, voice, or
+   diarization).
 4. Use the entities:
    - **Conversation agents** appear as selectable agents in Assist
      pipelines and can be called via `conversation.process`.

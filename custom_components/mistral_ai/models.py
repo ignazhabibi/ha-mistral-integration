@@ -112,11 +112,6 @@ def tts_languages(model: Model) -> list[str]:
     return _capability_list(model, "audio_speech_capabilities", "languages")
 
 
-def tts_response_formats(model: Model) -> list[str]:
-    """Return the audio formats a TTS model can produce."""
-    return _capability_list(model, "audio_speech_capabilities", "response_formats")
-
-
 def tts_supports_instruction(model: Model) -> bool:
     """Return whether a TTS model accepts a style instruction."""
     capabilities = _capability_dict(model, "audio_speech_capabilities")

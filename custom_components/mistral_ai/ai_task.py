@@ -22,7 +22,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
 from .api import MistralAuthError, MistralError
-from .chat import build_chat_payload, content_to_messages, extract_message
+from .chat import (
+    build_chat_payload,
+    content_to_messages,
+    extract_content_text,
+    extract_message,
+)
 from .const import CONF_MODEL, SUBENTRY_TYPE_AI_TASK
 from .models import get_model
 
@@ -109,8 +114,7 @@ class MistralAITaskEntity(AITaskEntity):
         except MistralError as err:
             raise HomeAssistantError(f"Error talking to Mistral AI: {err}") from err
         message = extract_message(data)
-        raw_content = message.get("content")
-        text = raw_content if isinstance(raw_content, str) else ""
+        text = extract_content_text(message.get("content")) or ""
         result_data: Any = text
         if task.structure is not None:
             try:

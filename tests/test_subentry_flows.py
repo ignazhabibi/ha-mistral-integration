@@ -20,12 +20,10 @@ from custom_components.mistral_ai.const import (
     CONF_API_REGION,
     CONF_DIARIZE,
     CONF_INSTRUCTION,
-    CONF_LANGUAGE,
     CONF_MAX_TOKENS,
     CONF_MODEL,
     CONF_PROMPT,
     CONF_REASONING_EFFORT,
-    CONF_RESPONSE_FORMAT,
     CONF_STREAMING,
     CONF_TEMPERATURE,
     CONF_VOICE,
@@ -38,11 +36,8 @@ from custom_components.mistral_ai.const import (
 from custom_components.mistral_ai.models import (
     get_model,
     model_options,
-    stt_languages,
     stt_supports_diarization,
     stt_timestamp_granularities,
-    tts_languages,
-    tts_response_formats,
     voice_languages,
     voice_options,
 )
@@ -292,37 +287,26 @@ async def test_tts_flow_create(hass, aioclient_mock, models_response: dict) -> N
     result = await _start_flow(hass, entry, SUBENTRY_TYPE_TTS)
     assert result["step_id"] == "user"
 
-    # Act: voxtral-mini-tts-3-1 specifies languages and response formats
+    # Act: voxtral-mini-tts-3-1
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
         {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-3-1"},
     )
 
-    # Assert
-    model = get_model(models_response["data"], "voxtral-mini-tts-3-1")
-    assert model is not None
-    languages = tts_languages(model)
-    formats = tts_response_formats(model)
-    assert languages
-    assert formats
+    # Assert: only the voice is configured; language and format follow
+    # the voice / the per-call HA options, not separate config fields
     assert result["step_id"] == "options"
-    assert _field_names(result) == {CONF_VOICE, CONF_LANGUAGE, CONF_RESPONSE_FORMAT}
+    assert _field_names(result) == {CONF_VOICE}
 
     # Act
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {
-            CONF_VOICE: "voice-2",
-            CONF_LANGUAGE: languages[0],
-            CONF_RESPONSE_FORMAT: formats[0],
-        },
+        {CONF_VOICE: "voice-2"},
     )
 
     # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_VOICE] == "voice-2"
-    assert result["data"][CONF_LANGUAGE] == languages[0]
-    assert result["data"][CONF_RESPONSE_FORMAT] == formats[0]
 
 
 async def test_tts_flow_voice_fallback(
@@ -340,13 +324,13 @@ async def test_tts_flow_voice_fallback(
         {CONF_NAME: "Speaker", CONF_MODEL: "voxtral-mini-tts-2603"},
     )
 
-    # Assert: free-text voice, no languages for this model, formats present
+    # Assert: free-text voice, no languages for this model
     assert result["step_id"] == "options"
-    assert _field_names(result) == {CONF_VOICE, CONF_RESPONSE_FORMAT}
+    assert _field_names(result) == {CONF_VOICE}
 
     # Act
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_VOICE: "my-custom-voice", CONF_RESPONSE_FORMAT: "wav"}
+        result["flow_id"], {CONF_VOICE: "my-custom-voice"}
     )
 
     # Assert
@@ -370,7 +354,7 @@ async def test_tts_flow_empty_voice_rejected(
 
     # Act: submit an empty voice
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_VOICE: "   ", CONF_RESPONSE_FORMAT: "wav"}
+        result["flow_id"], {CONF_VOICE: "   "}
     )
 
     # Assert: the form is shown again with a field error, no entry created
@@ -395,21 +379,19 @@ async def test_stt_flow_create(hass, aioclient_mock, models_response: dict) -> N
     # Assert
     model = get_model(models_response["data"], "voxtral-mini-transcribe-3-1")
     assert model is not None
-    languages = stt_languages(model)
-    assert languages
     assert stt_supports_diarization(model)
     assert "segment" in stt_timestamp_granularities(model)
     assert result["step_id"] == "options"
-    assert _field_names(result) == {CONF_LANGUAGE, CONF_DIARIZE}
+    # The transcription language follows the pipeline, not a config field
+    assert _field_names(result) == {CONF_DIARIZE}
 
     # Act
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_LANGUAGE: languages[0], CONF_DIARIZE: True}
+        result["flow_id"], {CONF_DIARIZE: True}
     )
 
     # Assert
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_LANGUAGE] == languages[0]
     assert result["data"][CONF_DIARIZE] is True
 
 
@@ -445,9 +427,10 @@ async def test_stt_flow_diarize_requires_segment(
         result["flow_id"], {CONF_NAME: "Dictation", CONF_MODEL: "stt-word-only"}
     )
 
-    # Assert: no diarize field without segment granularity
+    # Assert: no diarize field without segment granularity; the language
+    # follows the pipeline, so the options schema is empty
     assert result["step_id"] == "options"
-    assert _field_names(result) == {CONF_LANGUAGE}
+    assert _field_names(result) == set()
 
 
 async def test_subentry_flow_model_not_found(
@@ -902,11 +885,11 @@ async def test_tts_flow_voices_error_fallback(
     # Assert: free-text voice instead of a crashed flow
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "options"
-    assert _field_names(result) == {CONF_VOICE, CONF_RESPONSE_FORMAT}
+    assert _field_names(result) == {CONF_VOICE}
 
     # Act: submit with a free-text voice
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_VOICE: "my-voice", CONF_RESPONSE_FORMAT: "wav"}
+        result["flow_id"], {CONF_VOICE: "my-voice"}
     )
 
     # Assert
@@ -1021,8 +1004,6 @@ async def test_tts_flow_instruction_field(
         result["flow_id"],
         {
             CONF_VOICE: "voice-1",
-            CONF_LANGUAGE: tts_languages(model)[0],
-            CONF_RESPONSE_FORMAT: tts_response_formats(model)[0],
             CONF_INSTRUCTION: "Speak cheerfully",
         },
     )
@@ -1032,66 +1013,43 @@ async def test_tts_flow_instruction_field(
     assert result["data"][CONF_INSTRUCTION] == "Speak cheerfully"
 
 
-async def test_reconfigure_suggested_value_filtered(
-    hass,
-    aioclient_mock,
-    models_response: dict,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_reconfigure_reasoning_effort_suggested_filtered(
+    hass, aioclient_mock, models_response: dict
 ) -> None:
-    """Suggested values not in the new model's options fall back."""
-    # Arrange: two synthetic STT models with disjoint language lists
-    base = next(
-        model
-        for model in models_response["data"]
-        if model["id"] == "voxtral-mini-transcribe-3-1"
-    )
-
-    def _stt_model(model_id: str, languages: list[str]) -> dict:
-        return {
-            **base,
-            "id": model_id,
-            "billing_model_name": model_id,
-            "aliases": [],
-            "audio_transcription_capabilities": {
-                **base["audio_transcription_capabilities"],
-                "languages": languages,
-            },
-        }
-
-    model_a = _stt_model("stt-a", ["de"])
-    model_b = _stt_model("stt-b", ["en", "fr"])
+    """A stored reasoning effort outside the new model's list falls back."""
+    # Arrange: stored effort "xhigh" exists for deepseek but not for glm
     entry = await _setup_entry(
         hass,
         aioclient_mock,
         models_response,
         subentries_data=[
             {
-                "data": {CONF_MODEL: "stt-a", CONF_LANGUAGE: "de"},
-                "subentry_type": SUBENTRY_TYPE_STT,
-                "title": "Dictation",
-                "unique_id": "stt:dictation",
+                "data": {
+                    CONF_MODEL: "deepseek-v4-1-flash-1017",
+                    CONF_REASONING_EFFORT: "xhigh",
+                },
+                "subentry_type": SUBENTRY_TYPE_CONVERSATION,
+                "title": "Assistant",
+                "unique_id": "conversation:assistant",
             }
         ],
-    )
-    monkeypatch.setattr(
-        entry.runtime_data, "get_cached_models", lambda: [model_a, model_b]
     )
     subentry_id = next(iter(entry.subentries))
     result = await _start_reconfigure(hass, entry, subentry_id)
 
-    # Act: switch to the model with different languages
+    # Act: switch to a model whose efforts do not include "xhigh"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_NAME: "Dictation", CONF_MODEL: "stt-b"}
+        result["flow_id"], {CONF_NAME: "Assistant", CONF_MODEL: "zai-glm-5-3-flash"}
     )
 
-    # Assert: the suggested "de" is not in the new list; default is "en"
+    # Assert: the unknown effort is not the default; the first option is
     assert result["step_id"] == "options"
-    language_field = {
+    effort_field = {
         str(key): key.default()
         for key in result["data_schema"].schema
-        if str(key) == CONF_LANGUAGE
+        if str(key) == CONF_REASONING_EFFORT
     }
-    assert language_field[CONF_LANGUAGE] == "en"
+    assert effort_field[CONF_REASONING_EFFORT] == "low"
 
 
 async def test_reconfigure_llm_api_suggested_filtered(
@@ -1153,7 +1111,6 @@ async def test_reconfigure_empty_voice_rejected(
                 "data": {
                     CONF_MODEL: "voxtral-mini-tts-2603",
                     CONF_VOICE: "old-voice",
-                    CONF_RESPONSE_FORMAT: "wav",
                 },
                 "subentry_type": SUBENTRY_TYPE_TTS,
                 "title": "Speaker",
@@ -1170,7 +1127,7 @@ async def test_reconfigure_empty_voice_rejected(
 
     # Act: submit an empty voice
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_VOICE: "", CONF_RESPONSE_FORMAT: "wav"}
+        result["flow_id"], {CONF_VOICE: ""}
     )
 
     # Assert: the form is shown again with a field error, nothing saved
@@ -1196,7 +1153,6 @@ async def test_reconfigure_voice_suggested_filtered(
                 "data": {
                     CONF_MODEL: "voxtral-mini-tts-2603",
                     CONF_VOICE: "old-voice",
-                    CONF_RESPONSE_FORMAT: "wav",
                 },
                 "subentry_type": SUBENTRY_TYPE_TTS,
                 "title": "Speaker",

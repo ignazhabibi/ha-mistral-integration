@@ -20,6 +20,7 @@ from homeassistant.helpers import llm, selector
 from custom_components.mistral_ai.chat import (
     build_chat_payload,
     content_to_messages,
+    extract_content_text,
     extract_message,
     parse_tool_calls,
     tools_to_mistral,
@@ -344,3 +345,37 @@ async def test_content_to_messages_non_image_attachment(hass, tmp_path: Path) ->
     # Act & Assert
     with pytest.raises(HomeAssistantError, match="only images"):
         await content_to_messages(hass, content, VISION_MODEL)
+
+
+def test_extract_content_text_plain_string() -> None:
+    """Plain string content passes through; empty values yield None."""
+    # Arrange/Act/Assert
+    assert extract_content_text("Hello") == "Hello"
+    assert extract_content_text("") is None
+    assert extract_content_text(None) is None
+    assert extract_content_text(42) is None
+
+
+def test_extract_content_text_blocks() -> None:
+    """Only the text blocks of a block-list content are extracted."""
+    # Arrange
+    content = [
+        {
+            "type": "thinking",
+            "thinking": [{"type": "text", "text": "I need to respond"}],
+        },
+        {"type": "text", "text": "Hallo! Mir"},
+        {"type": "text", "text": " geht's gut."},
+    ]
+
+    # Act/Assert: thinking blocks never leak into the spoken text
+    assert extract_content_text(content) == "Hallo! Mir geht's gut."
+
+
+def test_extract_content_text_blocks_defensive() -> None:
+    """Malformed blocks are skipped; thinking-only content yields None."""
+    # Arrange/Act/Assert
+    assert extract_content_text([{"type": "thinking", "thinking": []}]) is None
+    assert extract_content_text([{"type": "text"}]) is None
+    assert extract_content_text([{"type": "text", "text": 42}]) is None
+    assert extract_content_text(["not-a-dict", {"type": "text", "text": "hi"}]) == "hi"

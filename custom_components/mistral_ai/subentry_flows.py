@@ -27,12 +27,10 @@ from .api import MistralClient
 from .const import (
     CONF_DIARIZE,
     CONF_INSTRUCTION,
-    CONF_LANGUAGE,
     CONF_MAX_TOKENS,
     CONF_MODEL,
     CONF_PROMPT,
     CONF_REASONING_EFFORT,
-    CONF_RESPONSE_FORMAT,
     CONF_STREAMING,
     CONF_TEMPERATURE,
     CONF_VOICE,
@@ -50,13 +48,10 @@ from .models import (
     get_model,
     model_options,
     reasoning_efforts,
-    stt_languages,
     stt_supports_diarization,
     stt_timestamp_granularities,
     supports_temperature,
-    tts_languages,
     tts_offline_capable,
-    tts_response_formats,
     tts_supports_instruction,
     voice_options,
 )
@@ -429,12 +424,6 @@ class TTSSubentryFlow(MistralSubentryFlow):
                     default=self._suggested(CONF_INSTRUCTION, suggested, ""),
                 )
             ] = selector.TextSelector()  # pyright: ignore[reportUnknownMemberType]
-        languages = tts_languages(model)
-        if languages:
-            schema.update(self._select_field(CONF_LANGUAGE, languages, suggested))
-        formats = tts_response_formats(model)
-        if formats:
-            schema.update(self._select_field(CONF_RESPONSE_FORMAT, formats, suggested))
         return vol.Schema(schema)
 
 
@@ -449,9 +438,6 @@ class STTSubentryFlow(MistralSubentryFlow):
     ) -> vol.Schema:
         """Build the STT options schema from model capabilities."""
         schema: dict[Any, Any] = {}
-        languages = stt_languages(model)
-        if languages:
-            schema.update(self._select_field(CONF_LANGUAGE, languages, suggested))
         # Diarization requires segment timestamps per the Mistral API docs.
         if stt_supports_diarization(model) and "segment" in stt_timestamp_granularities(
             model

@@ -26,7 +26,6 @@ from . import MistralConfigEntry
 from .api import MistralAuthError, MistralError
 from .const import (
     CONF_DIARIZE,
-    CONF_LANGUAGE,
     CONF_MODEL,
     DEFAULT_AUDIO_LANGUAGES,
     SUBENTRY_TYPE_STT,
@@ -82,7 +81,6 @@ class MistralSTTEntity(SpeechToTextEntity):
         self._attr_unique_id = subentry.subentry_id
         self._attr_name = subentry.title
         self._model_id = str(subentry.data[CONF_MODEL])
-        self._language = subentry.data.get(CONF_LANGUAGE)
         self._diarize = bool(subentry.data.get(CONF_DIARIZE, False))
         model = get_model(entry.runtime_data.get_cached_models() or [], self._model_id)
         languages = stt_languages(model) if model is not None else []
@@ -125,7 +123,10 @@ class MistralSTTEntity(SpeechToTextEntity):
         audio = _ensure_wav_container(
             b"".join([chunk async for chunk in stream]), metadata
         )
-        language = to_iso639_1(self._language or metadata.language)
+        # The transcription language always follows the pipeline metadata;
+        # a separate config field could contradict the pipeline language and
+        # produce garbage transcriptions.
+        language = to_iso639_1(metadata.language)
         try:
             data = await self._entry.runtime_data.async_transcribe(
                 audio,
