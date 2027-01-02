@@ -65,14 +65,18 @@ and update this section in the same change.
 
 ## Git and Pull Requests
 
-- Never commit directly to `main`. Run `git fetch origin`, fast-forward local
-  `main`, and create a short-lived branch from it.
+- `main` is protected on GitHub: changes land only through pull requests with
+  green checks, and force pushes are blocked, also for administrators. Never
+  weaken or bypass the protection without the user's explicit confirmation.
+- Run `git fetch origin`, fast-forward local `main`, and create a short-lived
+  branch from it.
 - Stage only files that belong to the change, and use
   [Conventional Commits](https://www.conventionalcommits.org/).
 - Add `Closes #<issue-number>` to the pull request body when it resolves an
   issue.
 - A pull request is ready to merge when `quality-check`, `hassfest`, and `hacs`
-  are green. Merge only when the user explicitly asks for it.
+  are green. Use squash merge, and merge only when the user explicitly asks for
+  it.
 - After a merge, fast-forward local `main` and delete the merged local branch.
 
 ## Releases
